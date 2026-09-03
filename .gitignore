@@ -5,3 +5,8 @@ dist/
 !.env.example
 *.tsbuildinfo
 .DS_Store
+
+# Spike fixtures: real faces in, vendor output next to them. Neither belongs
+# in git. The README is the only tracked file in that folder.
+server/scripts/fixtures/*
+!server/scripts/fixtures/README.md

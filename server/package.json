@@ -1,0 +1,13 @@
+{
+  "name": "@creator/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "spike:fal": "node --disable-warning=ExperimentalWarning --experimental-strip-types --env-file-if-exists=../.env scripts/spike-fal.ts"
+  },
+  "devDependencies": {
+    "@fal-ai/client": "^1.10.1",
+    "@types/node": "^24.3.0"
+  }
+}
