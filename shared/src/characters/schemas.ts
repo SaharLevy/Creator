@@ -28,6 +28,10 @@ export type Consent = z.infer<typeof consentSchema>;
  * `generation` exists because sheets are immutable: regenerating writes a new
  * key and bumps the number, so re-rendering an old project reproduces the same
  * person rather than whoever the model invents this week.
+ *
+ * Open: whether the user can see their own sheet. They pay for it and get one
+ * free redo, so probably yes — in which case a `sheetUrl` goes here, signed and
+ * short-lived, never the raw key. Undecided, so unbuilt.
  */
 export const characterSchema = z.object({
   _id: objectIdString,

@@ -272,7 +272,7 @@ The video model is **Seedance 2.5**, and every candidate gateway resells the ide
 
 **The interface**
 
-Lives in `packages/core`. Nothing above it imports a vendor SDK, ever.
+Lives in `server/src/video/`. Nothing outside that folder imports a vendor SDK, ever — and nothing vendor-related goes in `shared/`, because the client imports that package.
 
 ```
 export interface EditRequest {
@@ -341,7 +341,7 @@ extras       bitrate_mode is fal-only
              content_filter is EvoLink-only
 ```
 
-All of it is absorbed by the adapter. None of it should appear above `packages/core`.
+All of it is absorbed by the adapter. None of it should appear outside `server/src/video/`.
 
 **Vendor: undecided.** Two candidates carry both Seedance 2.5 and the image model needed for sheets, under one key. Pick after the P1 spike, on measured moderation pass rate and cost per *usable* render — not on headline price per second. Keep the losing adapter in the repo, tested; that is the insurance neither previous failure gave you.
 
