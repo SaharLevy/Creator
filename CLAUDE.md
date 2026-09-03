@@ -1,0 +1,123 @@
+# Stealth
+
+AI-personalised video templates. Users pick cinematic footage, put their own
+faces in it, and share one link. Credits-based pricing.
+
+Solo developer. Pre-MVP — nothing is in production yet.
+
+## The one paragraph that explains everything
+
+Source footage is authored **once, by hand**. A user's render is an **edit** of
+that footage, not a generation from scratch — so every customer gets identical
+cinematography and the only variable is the faces.
+
+Their photos become a **character sheet** at character creation. The sheet, the
+source video and an edit-phrased prompt go to the model in one paid call.
+FFmpeg then draws names and lays licensed audio on top, for free.
+
+**Raw photos never reach the video vendor.** Seedance rejects reference images
+its classifier reads as a real person, and that filter is at the model layer
+where no vendor can disable it. An AI-generated portrait passes. That is what
+the sheet is for, and why it is not optional.
+
+## Layout
+
+```
+Stealth/
+  docker-compose.yml     client · server · worker · mongo · redis
+  client/                React + TS + Vite, own port
+  shared/                built package, imported by BOTH sides
+    src/<model>/schemas.ts     zod, API response shape
+  server/
+    src/
+      index.ts           HTTP entrypoint
+      worker.ts          queue entrypoint — same codebase
+      utils/             validate.ts, customErrors.ts, validators.ts
+      video/             VideoProvider + adapters (server only)
+      <model>/           one folder per model
+```
+
+## Code conventions
+
+Vertical slices, one folder per model. **No controller layer.**
+
+Six files per model: `router.ts` `manager.ts` `repo.ts` `model.ts` `types.ts`
+`validation.ts`. Models with no public routes (`renderJobs`, `renderSteps`,
+`creditLedger`) get five — no `router.ts`.
+
+- **Static classes.** `export class Manager { static getX() {} }`. Never
+  `new Manager()`. No dependency injection.
+- **Generic names.** `Manager` and `Repo`, not `CharacterManager`. The import
+  path namespaces them. Across slices, alias:
+  `import { Manager as ProjectManager } from '../projects/manager.js'`.
+- **One-way chain:** router → manager → repo → model. Repo is the only thing
+  that touches Mongoose. Manager never sees `req` or `res` — that is what lets
+  `worker.ts` call the same functions.
+- **Mongoose**, not the native driver.
+- **ESM, NodeNext.** Relative imports carry the `.js` extension.
+- `validation.ts` exports one `validation` object keyed by handler name, each
+  with `params` / `body` / `query` even when empty. `.strict()` on params.
+  Wrapped by `validate()` from `utils/`.
+- Routers use `StatusCodes` from `http-status-codes` and **throw** custom
+  errors (`NotFoundError`) rather than returning error shapes.
+- `shared/` describes the **API response shape, not the Mongo document** —
+  `_id` and dates are `z.string()` there. The Mongoose schema stays separate
+  and is not generated from it. Two definitions, deliberately.
+
+## Rules that are easy to break
+
+- **Only `server/src/video/` imports a vendor SDK.** Two vendors have already
+  fallen through mid-build; assume a third will. Everything else goes through
+  the `VideoProvider` interface.
+- **Nothing vendor-related in `shared/`.** The client imports that package.
+- **Webhook routes mount before `express.json()`.** Stripe and the video vendor
+  sign the raw body; parsing and re-serializing breaks the signature.
+- **Webhook handlers must be fast, not just idempotent.** Delivery timeouts are
+  ~10–15s. Verify, mark the job, enqueue, return 200. Download nothing inline.
+- **Finalize downloads before anything else.** Vendor output URLs expire, some
+  within 24 hours. Share links are permanent.
+- **Prompts are built at run time**, from the resolved reference order.
+  `@Image1` indices shift with character count, so a static template string
+  will map faces to the wrong people.
+- **Prompts must be phrased as an edit of `@Video1`.** That phrasing is what
+  puts the model in editing mode. Worded any other way it generates a new clip
+  around the references — same endpoint, silently wrong output.
+- **Assert the returned video's duration** against the template's authored
+  length. If it differs, every overlay timing is wrong and it looks like an
+  FFmpeg bug. Fail `duration_mismatch`.
+- **`VENDOR_MAX_CONCURRENCY` is an env var.** It starts at 2 on a new vendor
+  account. Never a constant.
+- **Redis needs `--maxmemory-policy noeviction`** or BullMQ silently fails jobs.
+- **Credits are reserved, then captured or released.** The vendor returns an
+  estimate at submit, not a final charge.
+
+## Collections
+
+`users` `templates` `assets` `characters` `projects` `renderJobs`
+`renderSteps` `creditLedger`
+
+## Current state
+
+**Vendor undecided.** Two candidates carry both Seedance 2.5 and an image model
+for sheets under one key. The choice comes from a P1 bake-off measured on
+moderation pass rate and cost per *usable* render, not headline price per
+second. Keep the losing adapter in the repo.
+
+**Two P1 questions are unanswered and everything depends on them:**
+
+1. Does the image model accept a real photo and return a usable sheet?
+2. Does that sheet clear Seedance's face filter?
+
+Do not build around either outcome until they are tested.
+
+## Docs
+
+- `docs/architecture.md` — every field and route, and why it exists
+- `docs/mvp-plan.md` — scope and build order
+- `video-template-technical.drawio` — diagrams (open in draw.io, not readable
+  as text; do not try to parse it)
+
+## Working style
+
+Explain reasoning, not just the what. Avoid clever solutions that are hard to
+explain later. Ask before making structural decisions rather than guessing.
