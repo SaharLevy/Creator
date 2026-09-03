@@ -1,0 +1,114 @@
+name: stealth
+
+# Five services. server and worker are the same image with a different
+# command — one codebase, two entrypoints. Throughput comes from
+# `docker compose up --scale worker=3`, not from splitting the code.
+
+# The repo is bind-mounted for reload, but node_modules stays the container's
+# own so a Linux install is never overwritten by a Windows one. server/worker
+# and client build different images, so they get separate volumes — one shared
+# volume would be populated by whichever container happened to start first.
+x-node-service: &node-service
+  restart: unless-stopped
+  env_file: .env
+
+x-server-env: &server-env
+  NODE_ENV: development
+  MONGO_URL: mongodb://mongo:27017/stealth
+  REDIS_URL: redis://redis:6379
+  PORT: "4000"
+
+services:
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    # noeviction is not a tuning preference. Under any other policy Redis drops
+    # keys when memory fills and BullMQ loses jobs without raising an error.
+    command:
+      - redis-server
+      - --maxmemory-policy
+      - noeviction
+      - --appendonly
+      - "yes"
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  server:
+    <<: *node-service
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    command: sh -c "npm run -w @stealth/shared build && npm run -w @stealth/server dev"
+    environment:
+      <<: *server-env
+    volumes:
+      - .:/app
+      - server-node-modules:/app/node_modules
+    ports:
+      - "4000:4000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *node-service
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    command: sh -c "npm run -w @stealth/shared build && npm run -w @stealth/server dev:worker"
+    environment:
+      <<: *server-env
+    volumes:
+      - .:/app
+      - server-node-modules:/app/node_modules
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  client:
+    <<: *node-service
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+    command: sh -c "npm run -w @stealth/shared build && npm run -w @stealth/client dev"
+    environment:
+      NODE_ENV: development
+      VITE_API_URL: http://localhost:4000
+    volumes:
+      - .:/app
+      - client-node-modules:/app/node_modules
+    ports:
+      - "5173:5173"
+    depends_on:
+      - server
+
+volumes:
+  mongo-data:
+  redis-data:
+  server-node-modules:
+  client-node-modules:

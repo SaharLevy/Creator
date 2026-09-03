@@ -1,0 +1,91 @@
+import { z } from 'zod';
+import { isoDateString, objectIdString } from '../common/schemas.js';
+import { failureCodeSchema } from '../renderJobs/schemas.js';
+
+export const projectStatusSchema = z.enum(['draft', 'rendering', 'complete', 'failed']);
+export type ProjectStatus = z.infer<typeof projectStatusSchema>;
+
+export const overlayPositionSchema = z.enum(['upper-third', 'centre', 'lower-third']);
+export type OverlayPosition = z.infer<typeof overlayPositionSchema>;
+
+/**
+ * The free layer. Change anything here and FFmpeg redraws over the existing
+ * master — no AI, no queue slot, no charge, about two seconds.
+ *
+ * `fadeInAt` becomes an FFmpeg `enable='gte(t,N)'` clause so the text appears
+ * once the camera has settled. It is set per template, against footage whose
+ * authored length is known.
+ */
+export const overlayConfigSchema = z.object({
+  line1: z.string().max(80),
+  line2: z.string().max(80),
+  font: z.string().min(1),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  position: overlayPositionSchema,
+  fadeInAt: z.number().nonnegative(),
+});
+export type OverlayConfig = z.infer<typeof overlayConfigSchema>;
+
+/**
+ * One couple's video — the thing they own and the thing the projects page
+ * lists.
+ *
+ * `masterKey`, `exportKey` and `pipelineSnapshot` are absent: the master is
+ * never shown, the export is reached through `GET /:id/download`, and the
+ * snapshot is a server-side reproducibility record.
+ *
+ * `characterIds` order is load-bearing — the prompt refers to `character:0`
+ * and `character:1` positionally.
+ *
+ * `shareSlug` lives on the project rather than the job, so re-rendering does
+ * not break a link already sent to 200 guests.
+ */
+export const projectSchema = z.object({
+  _id: objectIdString,
+  userId: objectIdString,
+  templateId: objectIdString,
+  templateVersion: z.number().int().positive(),
+  characterIds: z.array(objectIdString).min(1),
+  fieldValues: z.record(z.string(), z.string()),
+  overlayConfig: overlayConfigSchema.nullable(),
+  posterKey: z.string().nullable(),
+  shareSlug: z.string().min(1),
+  status: projectStatusSchema,
+  failureCode: failureCodeSchema.nullable(),
+  createdAt: isoDateString,
+  updatedAt: isoDateString,
+});
+export type Project = z.infer<typeof projectSchema>;
+
+export const projectListSchema = z.array(projectSchema);
+
+export const createProjectBodySchema = z.object({
+  templateId: objectIdString,
+  characterIds: z.array(objectIdString).min(1),
+  fieldValues: z.record(z.string(), z.string()),
+});
+export type CreateProjectBody = z.infer<typeof createProjectBodySchema>;
+
+/**
+ * The free path. If the request touches a field marked `diegetic` the server
+ * answers 409 and points at `/render` instead. That rule is enforced here and
+ * never in React — a free-versus-paid boundary living only in the frontend is
+ * one anyone can step over with curl.
+ */
+export const updateOverlayBodySchema = z.object({
+  overlayConfig: overlayConfigSchema,
+  fieldValues: z.record(z.string(), z.string()).optional(),
+});
+export type UpdateOverlayBody = z.infer<typeof updateOverlayBodySchema>;
+
+/** What the share page and its Open Graph tags are built from. */
+export const publicProjectSchema = z.object({
+  shareSlug: z.string().min(1),
+  templateTitle: z.string().min(1),
+  line1: z.string(),
+  line2: z.string(),
+  posterUrl: z.url(),
+  videoUrl: z.url(),
+  createdAt: isoDateString,
+});
+export type PublicProject = z.infer<typeof publicProjectSchema>;
