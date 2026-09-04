@@ -23,7 +23,7 @@ the sheet is for, and why it is not optional.
 ## Layout
 
 ```
-Stealth/
+CreatorApp/
   docker-compose.yml     client · server · worker · mongo · redis
   client/                React + TS + Vite, own port
   shared/                built package, imported by BOTH sides
@@ -100,7 +100,7 @@ Six files per model: `router.ts` `manager.ts` `repo.ts` `model.ts` `types.ts`
 
 **Vendor undecided.** Two candidates carry both Seedance 2.5 and an image model
 for sheets under one key. The choice comes from a P1 bake-off measured on
-moderation pass rate and cost per *usable* render, not headline price per
+moderation pass rate and cost per _usable_ render, not headline price per
 second. Keep the losing adapter in the repo.
 
 **Two P1 questions are unanswered and everything depends on them:**
@@ -121,3 +121,37 @@ Do not build around either outcome until they are tested.
 
 Explain reasoning, not just the what. Avoid clever solutions that are hard to
 explain later. Ask before making structural decisions rather than guessing.
+
+## Branching
+
+Never commit to `main` or `dev` directly. Always work on a branch off `dev`.
+
+    feat/       new feature            feat/character-sheets
+    fix/        broken behaviour       fix/webhook-signature
+    bug/        a reported defect      bug/duplicate-credit-row
+    refactor/   no behaviour change    refactor/repo-static-methods
+    chore/      tooling, deps, config  chore/eslint-setup
+    docs/       documentation only     docs/vendor-decision
+
+Lowercase, hyphen-separated, describes the change not the file.
+
+Flow: branch off `dev` → work → push → merge into `dev`. `dev` accumulates
+finished work. `main` only takes `dev` once it's been confirmed stable — that
+is a deliberate decision, never automatic.
+
+Tell me the branch name before you create it.
+
+## How to work with me
+
+At the end of every task, before stopping:
+
+- Say what you'd do next and why, in one or two lines. Don't start it.
+- Name any decision you made that could reasonably have gone the other way.
+- If a task depends on something untested or undecided, say so before
+  building on it — I would rather stop early than redo a layer.
+- If the docs and the code disagree, stop and ask. The docs are usually
+  right, but not always.
+
+Don't ask permission for small reversible things. Do ask before anything
+structural: folder layout, a new dependency, a schema shape, or anything
+that changes how two parts talk to each other.
