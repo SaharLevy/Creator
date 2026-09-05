@@ -10,14 +10,16 @@
  * Deliberately NOT wired into server/src/video/. The VideoProvider adapter is
  * written after these answers, not before. Delete this file once they're known.
  *
- *   npm run spike:fal -w server                        prints the options
- *   npm run spike:fal -w server -- --test=sheet
- *   npm run spike:fal -w server -- --test=sheet,video
+ * Run from the repo ROOT — that is where the workspace is defined.
+ *
+ *   npm run spike:fal -w server                  prints the options
+ *   npm run spike:fal -w server -- sheet
+ *   npm run spike:fal -w server -- sheet,video
  */
 
 import { execFileSync } from "node:child_process";
 import { openAsBlob } from "node:fs";
-import { access, mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -44,13 +46,13 @@ const SHEET_PATH = "";
 type SpikeConfig = {
   photos: readonly string[];
   source: string;
-  sheetPrompt: string;
-  editPrompt: string;
+  sheetPromptFile: string;
+  editPromptFile: string;
   image: {
     quality: string;
     outputFormat: string;
     numImages: number;
-    imageSize: string;
+    imageSize: string | { width: number; height: number };
     background: string;
   };
   video: {
@@ -63,17 +65,18 @@ type SpikeConfig = {
 
 const CONFIG: SpikeConfig = {
   /** Fixture filenames, relative to fixtures/. gpt-image-2 accepts up to 16. */
-  photos: ["photo1.jpg"],
+  photos: ["chatGPT-Noam1.png", "chatGPT-Noam2.jpeg", "chatGPT-Noam3.jpeg"],
 
   /** 1.8-30.2s, MP4 or MOV, <=200 MB. Used by the video and raw tests. */
   source: "source.mp4",
 
-  sheetPrompt: [
-    "A character sheet reference portrait of this person.",
-    "Clean head-and-shoulders portrait, neutral expression, looking straight at",
-    "the camera, even soft lighting with no harsh shadows, plain flat background.",
-    "Preserve their facial features, hair and skin tone exactly.",
-  ].join(" "),
+  /**
+   * Prompt files live in scripts/prompts/ and are plain text — no quoting, no
+   * escaping, newlines wherever you want them. One file per variant: copy
+   * sheet.txt to sheet-grid.txt, edit it, and point this at the new name.
+   * The sidecar records both the filename and the exact text that was sent.
+   */
+  sheetPromptFile: "sheet.txt",
 
   /**
    * Must stay phrased as an EDIT of @Video1. Worded as a generation the same
@@ -83,14 +86,7 @@ const CONFIG: SpikeConfig = {
    * @Image and @Video are numbered per array, so @Video1 is video_urls[0] no
    * matter how many images are attached.
    */
-  editPrompt: [
-    "Edit @Video1.",
-    "Keep every shot, camera movement, framing, lighting and cut of @Video1",
-    "exactly as it is, and change only the face of the person on screen so that",
-    "it is the face from @Image1.",
-    "Do not re-time, re-frame or regenerate the footage — this is a face",
-    "replacement applied to @Video1, nothing else.",
-  ].join(" "),
+  editPromptFile: "edit.txt",
 
   image: {
     /** auto | low | medium | high */
@@ -99,8 +95,25 @@ const CONFIG: SpikeConfig = {
     outputFormat: "png",
     /** 1-4 */
     numImages: 1,
-    /** auto | square_hd | square | portrait_4_3 | portrait_16_9 | landscape_4_3 | landscape_16_9 */
-    imageSize: "auto",
+    /**
+     * Explicit pixels, not a preset. The named presets (`auto`, `square_hd`,
+     * `landscape_16_9`, …) are still accepted, but what they map to is
+     * undocumented and wrong where it IS documented: fal's own page says
+     * `landscape_16_9` is 1024x576, and a real call returned 1088x608 — a
+     * different aspect ratio AND only 0.66 MP. A composite sheet starved of
+     * pixels is the single biggest thing that makes it look bad.
+     *
+     * 1744x2336 is 4.07 MP, the size the ChatGPT web UI produced.
+     *
+     * Constraints, checked in preflight before any paid call:
+     *   both edges a multiple of 16
+     *   longest edge under 3840
+     *   aspect ratio at most 3:1
+     *   total pixels between 655,360 and 8,294,400
+     *
+     * Cost scales with resolution AND quality — this is not free to raise.
+     */
+    imageSize: { width: 1744, height: 2336 },
     /** auto | transparent | opaque */
     background: "auto",
   },
@@ -125,6 +138,7 @@ const CONFIG: SpikeConfig = {
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = resolve(HERE, "fixtures");
 const OUT = resolve(FIXTURES, "out");
+const PROMPTS = resolve(HERE, "prompts");
 
 /**
  * Verified against fal's OpenAPI on 2026-09-04. Neither carries a `fal-ai/`
@@ -141,6 +155,20 @@ const SOURCE_MAX_SECONDS = 30.2;
 /** `duration` is a string enum, "4".."30". */
 const DURATION_MIN = 4;
 const DURATION_MAX = 30;
+
+/**
+ * gpt-image-2's real size limits. Not in fal's JSON schema — that only carries
+ * a generic 1..14142 bound per side, which the model itself does not honour.
+ * Checked locally so a bad size fails for free instead of as a paid 422.
+ */
+const IMAGE_EDGE_MULTIPLE = 16;
+const IMAGE_EDGE_MAX = 3840;
+const IMAGE_ASPECT_MAX = 3;
+const IMAGE_PIXELS_MIN = 655_360;
+const IMAGE_PIXELS_MAX = 8_294_400;
+
+/** Above this the vendor calls the size experimental, not invalid. */
+const IMAGE_PIXELS_EXPERIMENTAL = 2560 * 1440;
 
 const TESTS = ["sheet", "video", "raw"] as const;
 type Test = (typeof TESTS)[number];
@@ -338,6 +366,110 @@ function probeDuration(path: string): number {
   return seconds;
 }
 
+/**
+ * Reads a prompt from scripts/prompts/. Plain text so prompts can be edited
+ * without fighting quoting or JSON escaping.
+ *
+ * Trailing whitespace is trimmed; everything else, including internal blank
+ * lines, is sent exactly as written. There is no comment syntax — every line
+ * in the file goes to the model.
+ */
+async function loadPrompt(filename: string, forTest: string): Promise<string> {
+  const path = resolve(PROMPTS, filename);
+  if (!(await exists(path))) {
+    let available: string[] = [];
+    try {
+      available = (await readdir(PROMPTS)).filter((f) => f.endsWith(".txt"));
+    } catch {
+      available = [];
+    }
+
+    die(
+      [
+        `Prompt file not found: ${filename}`,
+        "",
+        `Looked in: ${PROMPTS}`,
+        "",
+        available.length > 0
+          ? `Prompts in that folder: ${available.join(", ")}`
+          : "That folder has no .txt files in it.",
+        "",
+        `The ${forTest} test reads its prompt from there. Either create the`,
+        "file, or point CONFIG at one that exists.",
+      ].join("\n"),
+    );
+  }
+
+  const text = (await readFile(path, "utf8")).trim();
+  if (text === "") {
+    die(`Prompt file ${filename} is empty. Nothing to send.`);
+  }
+  return text;
+}
+
+/**
+ * Validates an explicit {width, height} against gpt-image-2's real limits.
+ *
+ * Worth doing locally: fal's schema accepts anything up to 14142 per side, so
+ * an out-of-range size is not caught until the vendor rejects it — and the
+ * docs do not say whether it is rejected or silently snapped to something
+ * else. Either way you learn it after paying.
+ *
+ * A string preset is passed through unchecked; only the vendor knows what
+ * those mean, and what it says they mean has already proved wrong.
+ */
+function checkImageSize(size: SpikeConfig["image"]["imageSize"]): string {
+  if (typeof size === "string") {
+    return `"${size}" (preset — actual pixels undocumented and unreliable)`;
+  }
+
+  const { width, height } = size;
+  const pixels = width * height;
+  const aspect = Math.max(width / height, height / width);
+  const problems: string[] = [];
+
+  if (width % IMAGE_EDGE_MULTIPLE !== 0 || height % IMAGE_EDGE_MULTIPLE !== 0) {
+    problems.push(
+      `both edges must be multiples of ${IMAGE_EDGE_MULTIPLE} — ${width}x${height} is not`,
+    );
+  }
+  if (width >= IMAGE_EDGE_MAX || height >= IMAGE_EDGE_MAX) {
+    problems.push(`the longest edge must be under ${IMAGE_EDGE_MAX}px`);
+  }
+  if (aspect > IMAGE_ASPECT_MAX) {
+    problems.push(
+      `aspect ratio ${aspect.toFixed(2)}:1 exceeds the ${IMAGE_ASPECT_MAX}:1 limit`,
+    );
+  }
+  if (pixels < IMAGE_PIXELS_MIN) {
+    problems.push(
+      `${pixels.toLocaleString()} total pixels is below the ${IMAGE_PIXELS_MIN.toLocaleString()} minimum`,
+    );
+  }
+  if (pixels > IMAGE_PIXELS_MAX) {
+    problems.push(
+      `${pixels.toLocaleString()} total pixels is above the ${IMAGE_PIXELS_MAX.toLocaleString()} maximum`,
+    );
+  }
+
+  if (problems.length > 0) {
+    die(
+      [
+        `CONFIG.image.imageSize is ${width}x${height}, which gpt-image-2 will reject:`,
+        "",
+        ...problems.map((p) => `    ${p}`),
+        "",
+        "Failing here rather than paying for the 422.",
+      ].join("\n"),
+    );
+  }
+
+  const mp = (pixels / 1_000_000).toFixed(2);
+  return pixels > IMAGE_PIXELS_EXPERIMENTAL
+    ? `${width}x${height} (${mp} MP — above ${IMAGE_PIXELS_EXPERIMENTAL.toLocaleString()}px the vendor calls this experimental)`
+    : `${width}x${height} (${mp} MP)`;
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await access(path);
@@ -370,6 +502,7 @@ type Sidecar = {
   timestamp: string;
   endpoint: string;
   prompt: string;
+  promptFile: string;
   inputs: Record<string, unknown>;
   parameters: Record<string, unknown>;
   result: string;
@@ -398,22 +531,27 @@ function usage(): never {
   console.log(
     [
       "",
-      "fal P1 spike — pick one or more tests. Nothing runs without --test.",
+      "fal P1 spike — pick one or more tests. Nothing runs without one.",
       "",
-      "  npm run spike:fal -w server -- --test=sheet",
-      "  npm run spike:fal -w server -- --test=sheet,video",
+      "  npm run spike:fal -w server -- sheet",
+      "  npm run spike:fal -w server -- sheet,video",
+      "",
+      "Run it from the repo ROOT, not from server/ — that is where the",
+      "workspace is defined. Pass the test as a bare word: npm swallows",
+      "--test=sheet as one of its own config flags and the script never",
+      "sees it.",
       "",
       "  sheet   photos -> openai/gpt-image-2/edit",
-      "          Needs: VENDOR_API_KEY, fixtures/photo1.jpg",
+      "          Needs: VENDOR_API_KEY and the photos named in CONFIG.photos",
       "          No ffmpeg, no source clip. Cheapest test.",
       "",
       "  video   sheet + source -> bytedance/seedance-2.5/reference-to-video",
       "          Needs: VENDOR_API_KEY, fixtures/source.mp4, ffprobe,",
       "                 and a sheet — either SHEET_PATH in this file, or",
-      "                 `sheet` earlier in the same --test list.",
+      "                 `sheet` earlier in the same list.",
       "",
       "  raw     RAW photo + source -> the same video endpoint",
-      "          Needs: VENDOR_API_KEY, fixtures/photo1.jpg,",
+      "          Needs: VENDOR_API_KEY, CONFIG.photos[0],",
       "                 fixtures/source.mp4, ffprobe",
       "          Identical to `video` except the reference image is your real",
       "          photo. Tests whether Seedance actually refuses a real face —",
@@ -427,12 +565,22 @@ function usage(): never {
   process.exit(0);
 }
 
+/**
+ * Takes the tests as a bare positional word: `-- sheet,video`.
+ *
+ * Not a --test= flag. npm parses `--key=value` as its own config even after
+ * the `--` separator (it warns "Unknown cli config" and drops it), so the
+ * script would never see it. Positionals pass through untouched. The flag form
+ * is still accepted for anyone running node directly.
+ */
 function parseTests(): Test[] {
-  const arg = process.argv.slice(2).find((a) => a.startsWith("--test="));
-  if (arg === undefined) usage();
+  const args = process.argv.slice(2);
+  const flag = args.find((a) => a.startsWith("--test="));
+  const positional = args.find((a) => !a.startsWith("-"));
+  const raw = flag !== undefined ? flag.slice("--test=".length) : positional;
+  if (raw === undefined) usage();
 
-  const names = arg
-    .slice("--test=".length)
+  const names = raw
     .split(",")
     .map((s) => s.trim())
     .filter((s) => s !== "");
@@ -461,6 +609,8 @@ type Plan = {
   sourcePath: string | null;
   sourceDuration: number | null;
   sheetPath: string | null;
+  sheetPrompt: string | null;
+  editPrompt: string | null;
 };
 
 async function preflight(tests: Test[]): Promise<Plan> {
@@ -482,6 +632,17 @@ async function preflight(tests: Test[]): Promise<Plan> {
 
   const needsPhotos = tests.includes("sheet") || tests.includes("raw");
   const needsSource = tests.includes("video") || tests.includes("raw");
+
+  const imageSizeLabel = tests.includes("sheet")
+    ? checkImageSize(CONFIG.image.imageSize)
+    : null;
+
+  const sheetPrompt = tests.includes("sheet")
+    ? await loadPrompt(CONFIG.sheetPromptFile, "sheet")
+    : null;
+  const editPrompt = needsSource
+    ? await loadPrompt(CONFIG.editPromptFile, "video/raw")
+    : null;
 
   let photoPaths: string[] = [];
   if (needsPhotos) {
@@ -630,12 +791,27 @@ async function preflight(tests: Test[]): Promise<Plan> {
     console.log(`  sheet:     ${sheetPath} (SHEET_PATH — no image call)`);
   }
   if (sourceDuration !== null) {
-    console.log(
-      `  source:    ${CONFIG.source}, ${sourceDuration.toFixed(2)}s`,
-    );
+    console.log(`  source:    ${CONFIG.source}, ${sourceDuration.toFixed(2)}s`);
+  }
+  if (sheetPrompt !== null) {
+    console.log(`  prompt:    prompts/${CONFIG.sheetPromptFile}`);
+  }
+  if (imageSizeLabel !== null) {
+    console.log(`  size:      ${imageSizeLabel}`);
+  }
+  if (editPrompt !== null) {
+    console.log(`  prompt:    prompts/${CONFIG.editPromptFile}`);
   }
 
-  return { tests, photoPaths, sourcePath, sourceDuration, sheetPath };
+  return {
+    tests,
+    photoPaths,
+    sourcePath,
+    sourceDuration,
+    sheetPath,
+    sheetPrompt,
+    editPrompt,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -654,10 +830,15 @@ async function runSheet(plan: Plan): Promise<string> {
   const artifact = resolve(OUT, `${ts}-sheet.${CONFIG.image.outputFormat}`);
   const sidecarPath = resolve(OUT, `${ts}-sheet.json`);
 
+  const prompt = plan.sheetPrompt;
+  if (prompt === null)
+    die("Internal: sheet test reached with no prompt loaded.");
+
   console.log(`\n${"=".repeat(72)}`);
   console.log("TEST: sheet — character sheet from real photo(s)");
   console.log(`  endpoint: ${IMAGE_ENDPOINT}`);
   console.log(`  photos:   ${CONFIG.photos.length}`);
+  console.log(`  prompt:   prompts/${CONFIG.sheetPromptFile}`);
   console.log("=".repeat(72));
 
   resetCost();
@@ -681,7 +862,7 @@ async function runSheet(plan: Plan): Promise<string> {
 
     const result = await fal.subscribe(IMAGE_ENDPOINT, {
       input: {
-        prompt: CONFIG.sheetPrompt,
+        prompt,
         image_urls: imageUrls,
         ...parameters,
       },
@@ -701,7 +882,8 @@ async function runSheet(plan: Plan): Promise<string> {
         test: "sheet",
         timestamp: ts,
         endpoint: IMAGE_ENDPOINT,
-        prompt: CONFIG.sheetPrompt,
+        prompt,
+        promptFile: CONFIG.sheetPromptFile,
         inputs: { photos: plan.photoPaths },
         parameters,
         result: "FAIL",
@@ -725,7 +907,8 @@ async function runSheet(plan: Plan): Promise<string> {
       test: "sheet",
       timestamp: ts,
       endpoint: IMAGE_ENDPOINT,
-      prompt: CONFIG.sheetPrompt,
+      prompt,
+      promptFile: CONFIG.sheetPromptFile,
       inputs: { photos: plan.photoPaths },
       parameters,
       result: "PASS",
@@ -752,7 +935,8 @@ async function runSheet(plan: Plan): Promise<string> {
       test: "sheet",
       timestamp: ts,
       endpoint: IMAGE_ENDPOINT,
-      prompt: CONFIG.sheetPrompt,
+      prompt,
+      promptFile: CONFIG.sheetPromptFile,
       inputs: { photos: plan.photoPaths },
       parameters,
       result: isRefusal(err) ? "FAIL_REFUSED" : "FAIL",
@@ -780,6 +964,7 @@ async function runSheet(plan: Plan): Promise<string> {
  * other respect, neither result settles anything.
  */
 function buildVideoInput(
+  prompt: string,
   referenceImageUrl: string,
   sourceUrl: string,
   sourceDuration: number,
@@ -795,7 +980,7 @@ function buildVideoInput(
       : CONFIG.video.duration;
 
   return {
-    prompt: CONFIG.editPrompt,
+    prompt,
     image_urls: [referenceImageUrl],
     video_urls: [sourceUrl],
     duration,
@@ -820,12 +1005,18 @@ async function runVideoCall(
     die("Internal: video call reached without a probed source clip.");
   }
 
+  const prompt = plan.editPrompt;
+  if (prompt === null)
+    die("Internal: video call reached with no prompt loaded.");
+
   console.log(`\n${"=".repeat(72)}`);
   if (test === "video") {
     console.log("TEST: video — does the SHEET clear Seedance's face filter?");
   } else {
     console.log("TEST: raw — does a REAL PHOTO get refused?");
-    console.log("  Same call as the video test. Only the reference image differs.");
+    console.log(
+      "  Same call as the video test. Only the reference image differs.",
+    );
   }
   console.log(`  endpoint:  ${VIDEO_ENDPOINT}`);
   console.log(`  reference: ${basename(referencePath)}`);
@@ -846,7 +1037,7 @@ async function runVideoCall(
     const sourceUrl = await fal.storage.upload(sourceBlob);
     console.log(`  uploaded ${basename(sourcePath)} -> ${sourceUrl}`);
 
-    input = buildVideoInput(refUrl, sourceUrl, sourceDuration);
+    input = buildVideoInput(prompt, refUrl, sourceUrl, sourceDuration);
     console.log(`  duration:  "${input["duration"] as string}" (string enum)`);
 
     const result = await fal.subscribe(VIDEO_ENDPOINT, {
@@ -867,7 +1058,8 @@ async function runVideoCall(
         test,
         timestamp: ts,
         endpoint: VIDEO_ENDPOINT,
-        prompt: CONFIG.editPrompt,
+        prompt,
+        promptFile: CONFIG.editPromptFile,
         inputs: { reference: referencePath, source: sourcePath },
         parameters: input,
         result: "FAIL",
@@ -914,7 +1106,9 @@ async function runVideoCall(
     if (drift > 0.1) {
       console.log("");
       console.log(`  NOTE: durations differ by ${drift.toFixed(2)}s.`);
-      console.log("  In the real pipeline this is a duration_mismatch failure —");
+      console.log(
+        "  In the real pipeline this is a duration_mismatch failure —",
+      );
       console.log("  every FFmpeg overlay timing downstream would be wrong.");
     }
 
@@ -922,7 +1116,8 @@ async function runVideoCall(
       test,
       timestamp: ts,
       endpoint: VIDEO_ENDPOINT,
-      prompt: CONFIG.editPrompt,
+      prompt,
+      promptFile: CONFIG.editPromptFile,
       inputs: { reference: referencePath, source: sourcePath },
       parameters: input,
       result: verdict,
@@ -965,7 +1160,8 @@ async function runVideoCall(
         test,
         timestamp: ts,
         endpoint: VIDEO_ENDPOINT,
-        prompt: CONFIG.editPrompt,
+        prompt,
+        promptFile: CONFIG.editPromptFile,
         inputs: { reference: referencePath, source: sourcePath },
         parameters: input,
         result: verdict,
@@ -990,7 +1186,8 @@ async function runVideoCall(
       test,
       timestamp: ts,
       endpoint: VIDEO_ENDPOINT,
-      prompt: CONFIG.editPrompt,
+      prompt,
+      promptFile: CONFIG.editPromptFile,
       inputs: { reference: referencePath, source: sourcePath },
       parameters: input,
       result: isRefusal(err) ? "FAIL_REFUSED" : "FAIL",

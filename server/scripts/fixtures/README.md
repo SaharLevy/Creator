@@ -6,16 +6,22 @@ README — including the `out/` folder the script writes to.
 ## What each test needs
 
 | Test | Files | Also needs |
-| ----- | ---------------------------- | ------------------------------ |
-| `sheet` | `photo1.jpg` | just the fal key |
+| ----- | -------------------------------- | ----------------- |
+| `sheet` | the photos in `CONFIG.photos` | just the fal key |
 | `video` | `source.mp4` + a sheet | `ffprobe` on PATH |
-| `raw` | `photo1.jpg` + `source.mp4` | `ffprobe` on PATH |
+| `raw` | `CONFIG.photos[0]` + `source.mp4` | `ffprobe` on PATH |
+
+Run from the **repo root** — that is where the workspace is defined.
 
 ```
-npm run spike:fal -w server                        # prints the options
-npm run spike:fal -w server -- --test=sheet
-npm run spike:fal -w server -- --test=sheet,video
+npm run spike:fal -w server                  # prints the options
+npm run spike:fal -w server -- sheet
+npm run spike:fal -w server -- sheet,video
 ```
+
+The test is a bare word, not `--test=sheet`: npm parses `--key=value` as one of
+its own config flags even after `--`, warns "Unknown cli config", and the
+script never sees it.
 
 `sheet` is the one you can run with nothing installed.
 
@@ -33,6 +39,12 @@ into one sheet, then list them in `CONFIG.photos`. gpt-image-2 takes up to 16.
 200 MB. Outside that window Seedance returns a 422. Preflight checks it and
 prints the trim command. Keep it short — the video tests are paid and cost
 scales with duration and resolution.
+
+## Prompts
+
+Prompts are not in this folder — they live in `../prompts/` as plain `.txt`
+files, one per variant, named in the script's CONFIG block. See the README
+there.
 
 ## Reusing a sheet
 

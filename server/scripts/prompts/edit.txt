@@ -1,0 +1,1 @@
+Edit @Video1. Keep every shot, camera movement, framing, lighting and cut of @Video1 exactly as it is, and change only the face of the person on screen so that it is the face from @Image1. Do not re-time, re-frame or regenerate the footage — this is a face replacement applied to @Video1, nothing else.

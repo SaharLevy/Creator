@@ -1,0 +1,177 @@
+Create a hyper-realistic professional character sheet of the fictional character shown in the provided reference image.
+
+The character sheet will be used as a visual reference for future AI image and video generations, so character identity, facial features, body proportions, clothing, hairstyle and overall appearance must remain highly consistent.
+
+CHARACTER IDENTITY
+
+Use the provided reference images as the primary and authoritative identity reference.
+Do not change, redesign, reinterpret or modify any facial feature.
+
+Preserve the character's exact:
+- face shape
+- facial proportions
+- eyes and eye color
+- eyebrow shape and thickness
+- nose
+- lips
+- jawline
+- cheekbones
+- chin
+- ears
+- skin tone and undertone
+- hair color
+- hairstyle
+- hairline
+- natural facial asymmetry
+- freckles, moles or other distinctive facial details visible in the reference
+
+The character must look like the exact same fictional character from the provided reference image, not a similar-looking person or a redesigned version.
+Do not beautify, idealize, age, de-age, masculinize, feminize or otherwise alter the character's appearance.
+
+CHARACTER SHEET LAYOUT
+
+Create one clean, organized character-sheet image on a pure white background.
+The sheet must be divided into clearly separated panels using distinct black borders.
+
+MAIN FULL-BODY SECTION
+
+The main/right section must contain exactly three separate full-body panels, arranged horizontally from left to right:
+
+1. FRONT VIEW
+- Full-body, straight-on view
+- Character standing naturally
+- Entire body visible from head to feet
+
+2. LEFT SIDE VIEW
+- Exact 90-degree left profile
+- Full-body view
+- Character standing naturally
+- Entire body visible from head to feet
+
+3. BACK VIEW
+- Exact rear view
+- Full-body view
+- Character standing naturally
+- Entire body visible from head to feet
+
+Each of these three views must be contained inside its own individual rectangular panel.
+Use clear, distinct black borders between every full-body panel.
+The borders should be straight, clean and evenly spaced, creating a professional character-reference-sheet layout.
+
+ANGLE LABELS
+
+Place a clear label directly underneath each corresponding full-body panel.
+Use these exact labels:
+- FRONT VIEW
+- LEFT SIDE VIEW
+- BACK VIEW
+
+The labels must be centered underneath their corresponding panels and clearly separated from the character images by the panel border.
+Use simple black uppercase typography on the white background.
+Do not place the labels over the character.
+Do not allow the labels to overlap with the character's feet.
+
+FACIAL EXPRESSION SECTION
+
+On the far left side of the character sheet, create a separate vertical column containing five small head-and-shoulders portraits of the exact same character.
+
+Arrange them vertically from top to bottom:
+1. EXCITEMENT
+2. HAPPINESS
+3. SADNESS
+4. ANGER
+5. SURPRISED
+
+Each expression must have its own clearly separated rectangular panel with a distinct black border.
+Place the corresponding expression name directly underneath each facial-expression portrait, centered in black uppercase text.
+The expressions should be clearly different from one another but remain natural and believable.
+Most importantly, changing the expression must not change the character's identity or facial structure.
+The same eyes, nose, lips, jawline, cheekbones, eyebrows, skin tone, hairstyle and facial proportions must remain consistent across all five expressions.
+
+BODY CONSISTENCY
+
+The three full-body views must depict the exact same person from different angles.
+
+Maintain identical:
+- facial identity
+- facial proportions
+- hairstyle
+- hair color
+- skin tone
+- body proportions
+- height and apparent proportions
+- clothing
+- accessories
+- shoes
+- overall appearance
+
+Do not generate three slightly different versions of the character.
+The front, left-profile and back views must clearly appear to be the same person photographed from different angles.
+Use neutral, relaxed standing poses that make the entire body and clothing easy to study.
+Keep the camera height, distance, scale and perspective consistent between all three full-body views.
+
+REALISM
+
+Hyper-realistic photography.
+Natural realistic skin texture with visible pores and subtle natural imperfections.
+Realistic hair texture with individual strands and natural flyaway hairs.
+Realistic clothing texture, fabric folds and material properties.
+Realistic eyes with natural reflections.
+Realistic light reflections and physically accurate shadows.
+Use soft, natural, even lighting that clearly reveals the character's face, body, clothing and physical details.
+Use consistent lighting across every panel.
+No dramatic cinematic lighting.
+No beauty lighting.
+No colored studio lighting.
+
+BACKGROUND
+
+Pure clean white background.
+No environment.
+No furniture.
+No scenery.
+No distracting objects.
+The background should remain identical across every panel.
+
+PHOTOGRAPHIC STYLE
+
+The final sheet should look like a professional photorealistic character reference sheet created specifically for future AI image and video production.
+
+It should look like real photography rather than:
+- concept art
+- illustration
+- painting
+- 3D rendering
+- CGI
+- cartoon
+- anime
+- stylized character art
+
+IMPORTANT CONSISTENCY RULE
+
+The three full-body views and all five facial expressions must represent one single identical character.
+Do not generate variations.
+Do not alter the face between panels.
+Do not alter the hairstyle between panels.
+Do not alter the body proportions between panels.
+Do not alter the clothing between panels.
+Do not alter the skin tone between panels.
+Do not alter the character's distinctive features.
+The reference image is the authority for the character's identity.
+
+FINAL COMPOSITION
+
+Clean professional character-sheet composition.
+White background.
+Five small expression panels in one vertical column on the far left.
+Three larger full-body panels arranged horizontally on the right.
+Every panel must have a distinct, clearly visible black rectangular border.
+
+Each full-body angle must have its exact angle name centered directly below it:
+FRONT VIEW | LEFT SIDE VIEW | BACK VIEW
+
+Each facial-expression panel must have its expression name centered directly below it:
+EXCITEMENT | HAPPINESS | SADNESS | ANGER | SURPRISED
+
+Keep all borders, panels and labels clean, symmetrical and evenly aligned.
+Prioritize character identity accuracy and consistency over artistic interpretation.
