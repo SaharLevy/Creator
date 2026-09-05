@@ -1,14 +1,56 @@
 # Spike fixtures
 
-Drop two files in this folder before running `npm run spike:fal -w server`:
+Input files for `spike-fal.ts`. Everything here is gitignored except this
+README — including the `out/` folder the script writes to.
 
-| File         | What it is                                                       |
-| ------------ | ---------------------------------------------------------------- |
-| `photo.jpg`  | One real photo of one person. Face clearly visible, front-on.     |
-| `source.mp4` | A short source clip, the kind a template would be authored from.  |
+## What each test needs
 
-Both are gitignored, along with everything else the script writes here
-(`sheet.png`, `output.mp4`). Only this README is tracked.
+| Test | Files | Also needs |
+| ----- | ---------------------------- | ------------------------------ |
+| `sheet` | `photo1.jpg` | just the fal key |
+| `video` | `source.mp4` + a sheet | `ffprobe` on PATH |
+| `raw` | `photo1.jpg` + `source.mp4` | `ffprobe` on PATH |
 
-Keep `source.mp4` short — a few seconds. Step 2 is a paid call and its cost
-scales with duration.
+```
+npm run spike:fal -w server                        # prints the options
+npm run spike:fal -w server -- --test=sheet
+npm run spike:fal -w server -- --test=sheet,video
+```
+
+`sheet` is the one you can run with nothing installed.
+
+## The files
+
+| File | What it is |
+| ------------ | ------------------------------------------------------------- |
+| `photo1.jpg` | One real photo of one person. Face front-on, clearly visible. |
+| `source.mp4` | A short source clip, the kind a template is authored from. |
+
+Add `photo2.jpg`, `photo3.jpg` and so on if you want to feed several photos
+into one sheet, then list them in `CONFIG.photos`. gpt-image-2 takes up to 16.
+
+`source.mp4` must be **1.8–30.2 seconds**, MP4 or MOV, H.264 or H.265, under
+200 MB. Outside that window Seedance returns a 422. Preflight checks it and
+prints the trim command. Keep it short — the video tests are paid and cost
+scales with duration and resolution.
+
+## Reusing a sheet
+
+The video test does not chain off a previous run. To iterate on video prompts
+without buying a new sheet each time, set `SHEET_PATH` at the top of
+`spike-fal.ts` to one of the files in `out/`:
+
+```ts
+const SHEET_PATH = "out/20260905-101500-sheet.png";
+```
+
+With it set, the image call is skipped entirely. With it empty, `sheet` has to
+appear in `--test` before `video`.
+
+## out/
+
+Every run writes `<timestamp>-<test>.<ext>` plus a matching `.json` sidecar
+recording the exact prompt, parameters, input paths, request id, billable units
+and the raw vendor response. Nothing is ever overwritten, so prompt variants
+stay comparable — and a refusal's sidecar is the most useful artifact the `raw`
+test produces.
