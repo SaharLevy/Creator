@@ -1,0 +1,14 @@
+Edit @Video1.
+
+There are two people on screen. Replace the person on the LEFT with the
+person from @Image1 — their face, their hair, and their build and
+proportions.
+
+They keep what the person on the LEFT wears in @Video1, and they keep that
+person's performance exactly: the same expressions at the same moments, the
+same head turns, the same gaze, the same movements.
+
+Leave the person on the RIGHT completely untouched — same face, same hair,
+same build, same clothing, exactly as they appear in @Video1.
+
+Change nothing else in @Video1.

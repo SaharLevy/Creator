@@ -1,0 +1,15 @@
+Edit @Video1.
+
+In @Video1 a man sits on the RIGHT in a spaceship cockpit, beside a
+chimpanzee on the left.
+
+Replace that man with the man from @Image1 — his face, his hair, his beard,
+his glasses, and his build and proportions. He should look like a real,
+physically consistent person sitting in that seat.
+
+He keeps what the man in @Video1 wears: the same orange shirt and the same
+light trousers, fitted naturally to his build. He keeps that man's
+performance exactly: the same expressions at the same moments, the same
+head turns, the same gaze, the same hand movements.
+
+Change nothing else in @Video1.
