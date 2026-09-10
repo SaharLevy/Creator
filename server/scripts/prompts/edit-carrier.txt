@@ -1,0 +1,9 @@
+Edit @Video1.
+
+@Video1 shows a large blue planet seen from space, with no people in it.
+
+Add the man from @Image1 into the scene, seated in the foreground with his
+back three-quarters to camera, looking out at the planet.
+
+Keep the planet, the camera movement, framing, lighting, colour and cut of
+@Video1 exactly as they are. Change nothing else in @Video1.

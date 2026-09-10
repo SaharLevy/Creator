@@ -1,0 +1,20 @@
+Edit @Video1.
+
+In @Video1 a man sits on the RIGHT in a spaceship cockpit, beside a
+chimpanzee on the left.
+
+Replace that man with @Element1 — his face, his hair, his beard, his
+glasses, and his build and proportions. Keep his skin texture, pores and
+stubble as sharp and detailed as everything else in the shot; he should
+look like a real person photographed in that seat, not a smooth render.
+
+He keeps what the man in @Video1 wears: the same orange shirt and the same
+light trousers, fitted naturally to his build.
+
+He keeps that man's performance exactly, beat for beat — calm at first,
+then reaching forward to press the red button, then alarm across his face
+as the planet detonates behind him, then turning to the chimpanzee with a
+sheepish grin. The same expressions at the same moments, the same head
+turns, the same gaze, the same hand movements.
+
+Change nothing else in @Video1.
