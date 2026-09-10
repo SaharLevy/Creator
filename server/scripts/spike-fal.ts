@@ -6,6 +6,11 @@
  *   2. Does that sheet clear Seedance's face filter?
  *   3. Does a RAW photo actually get refused? Nothing has ever verified the
  *      premise the whole architecture rests on.
+ *   4. In a two-person clip, can the prompt say WHICH person gets which face?
+ *      That answer decides whether MVP has multi-character templates at all.
+ *
+ * Run them in that order and stop at the first one that fails — each answer
+ * can make the ones after it moot.
  *
  * Deliberately NOT wired into server/src/video/. The VideoProvider adapter is
  * written after these answers, not before. Delete this file once they're known.
@@ -15,6 +20,7 @@
  *   npm run spike:fal -w server                  prints the options
  *   npm run spike:fal -w server -- sheet
  *   npm run spike:fal -w server -- sheet,video
+ *   npm run spike:fal -w server -- pair,swap
  */
 
 import { execFileSync } from "node:child_process";
@@ -30,13 +36,19 @@ import { ApiError, ValidationError, fal } from "@fal-ai/client";
 // ===========================================================================
 
 /**
- * Point this at a sheet you already generated to reuse it for the video test
- * and skip the image call entirely. Relative to fixtures/.
- * Leave empty to require that `sheet` runs in the same invocation.
+ * Sheets you already generated, relative to fixtures/. Reusing them skips the
+ * image call entirely.
  *
- *   const SHEET_PATH = "out/20260905-101500-sheet.png";
+ *   const SHEET_PATHS = ["out/20260905-101500-sheet.png"];
+ *
+ * `video` and `raw` take one reference. `pair` and `swap` take two or more and
+ * have no fallback: the `sheet` test produces exactly one sheet per invocation,
+ * so a second one cannot appear mid-run without a paid call nobody asked for.
+ *
+ * Order is the experiment. `pair` sends these as written, `swap` sends them
+ * reversed, and nothing else differs between those two calls.
  */
-const SHEET_PATH = "";
+const SHEET_PATHS: readonly string[] = ["out/saharSheet.png"];
 
 /**
  * Widened on purpose — with `as const` the compiler pins `photos` to a
@@ -60,12 +72,17 @@ type SpikeConfig = {
     duration: string;
     generateAudio: boolean;
     aspectRatio: string;
+    seed: number | null;
   };
 };
 
 const CONFIG: SpikeConfig = {
   /** Fixture filenames, relative to fixtures/. gpt-image-2 accepts up to 16. */
-  photos: ["chatGPT-Noam1.png", "chatGPT-Noam2.jpeg", "chatGPT-Noam3.jpeg"],
+  photos: [
+    /*"chatGPT-Noam1.png", "chatGPT-Noam2.jpeg", "chatGPT-Noam3.jpeg"*/ "sahar1.JPG",
+    "sahar2.JPG",
+    "sahar3.JPG",
+  ],
 
   /** 1.8-30.2s, MP4 or MOV, <=200 MB. Used by the video and raw tests. */
   source: "source.mp4",
@@ -76,7 +93,7 @@ const CONFIG: SpikeConfig = {
    * sheet.txt to sheet-grid.txt, edit it, and point this at the new name.
    * The sidecar records both the filename and the exact text that was sent.
    */
-  sheetPromptFile: "sheet.txt",
+  sheetPromptFile: "sheetV2.txt",
 
   /**
    * Must stay phrased as an EDIT of @Video1. Worded as a generation the same
@@ -86,7 +103,7 @@ const CONFIG: SpikeConfig = {
    * @Image and @Video are numbered per array, so @Video1 is video_urls[0] no
    * matter how many images are attached.
    */
-  editPromptFile: "edit.txt",
+  editPromptFile: "edit-cockpit.txt",
 
   image: {
     /** auto | low | medium | high */
@@ -113,7 +130,7 @@ const CONFIG: SpikeConfig = {
      *
      * Cost scales with resolution AND quality — this is not free to raise.
      */
-    imageSize: { width: 1744, height: 2336 },
+    imageSize: { width: 1808, height: 2256 },
     /** auto | transparent | opaque */
     background: "auto",
   },
@@ -122,14 +139,42 @@ const CONFIG: SpikeConfig = {
     /** 480p | 720p | 1080p — cost scales with pixels */
     resolution: "480p",
     /**
-     * "auto" derives a whole-second duration from the source clip.
-     * An explicit value must be a STRING in "4".."30" — a number is a 422.
+     * "match-source" is OUR word, not the vendor's: probe the source clip and
+     * send its length rounded to a whole second. Anything else is passed
+     * straight through and must be a STRING in "4".."30" — a number is a 422.
+     *
+     * Deliberately never sends the vendor's own "auto". Verified against fal's
+     * schema on 2026-09-10, `auto` means "let the model decide based on the
+     * prompt" — NOT "match the reference video". Nothing in the schema ties
+     * duration to video_urls at all. So on a 6.05s source `auto` can return 4s
+     * or 10s depending on how the prompt reads, and every FFmpeg overlay
+     * timing downstream is then wrong in a way that looks like an FFmpeg bug.
+     *
+     * The enum is whole seconds only, so a 6.05s source can only ask for "6".
+     * That 0.05s is why a real template gets trimmed to a whole second before
+     * it becomes a template.
      */
-    duration: "auto",
+    duration: "match-source",
     /** Defaults to true at the vendor. FFmpeg lays licensed audio later. */
     generateAudio: false,
     /** auto | 21:9 | 16:9 | 4:3 | 1:1 | 3:4 | 9:16 */
     aspectRatio: "auto",
+
+    /**
+     * Pin this and `pair` vs `swap` differ in reference ORDER and nothing else,
+     * which is the only way that comparison proves anything. Left null and each
+     * condition is one sample from a stochastic model — run each twice instead.
+     *
+     * Confirmed against fal's schema on 2026-09-10: the endpoint accepts an
+     * integer seed. Its own warning is worth keeping in mind — "results may
+     * still vary slightly even with the same seed" — so a pinned seed narrows
+     * the variance, it does not remove it.
+     *
+     * Also useful outside pair/swap: keep the seed fixed, change one line of
+     * the prompt, and the difference in the output is attributable to the
+     * prompt rather than to the roll of the dice.
+     */
+    seed: 20260910,
   },
 };
 
@@ -156,6 +201,9 @@ const SOURCE_MAX_SECONDS = 30.2;
 const DURATION_MIN = 4;
 const DURATION_MAX = 30;
 
+/** Seedance takes up to 30 reference images, 30 MB each. */
+const IMAGE_COUNT_MAX = 30;
+
 /**
  * gpt-image-2's real size limits. Not in fal's JSON schema — that only carries
  * a generic 1..14142 bound per side, which the model itself does not honour.
@@ -170,8 +218,11 @@ const IMAGE_PIXELS_MAX = 8_294_400;
 /** Above this the vendor calls the size experimental, not invalid. */
 const IMAGE_PIXELS_EXPERIMENTAL = 2560 * 1440;
 
-const TESTS = ["sheet", "video", "raw"] as const;
+const TESTS = ["sheet", "video", "raw", "pair", "swap"] as const;
 type Test = (typeof TESTS)[number];
+
+/** Everything except `sheet` goes through the one video endpoint. */
+type VideoTest = Exclude<Test, "sheet">;
 
 /**
  * The raw test's outcome. A refusal only counts as confirmation if we can name
@@ -535,6 +586,7 @@ function usage(): never {
       "",
       "  npm run spike:fal -w server -- sheet",
       "  npm run spike:fal -w server -- sheet,video",
+      "  npm run spike:fal -w server -- pair,swap",
       "",
       "Run it from the repo ROOT, not from server/ — that is where the",
       "workspace is defined. Pass the test as a bare word: npm swallows",
@@ -547,7 +599,7 @@ function usage(): never {
       "",
       "  video   sheet + source -> bytedance/seedance-2.5/reference-to-video",
       "          Needs: VENDOR_API_KEY, fixtures/source.mp4, ffprobe,",
-      "                 and a sheet — either SHEET_PATH in this file, or",
+      "                 and a sheet — either SHEET_PATHS[0] in this file, or",
       "                 `sheet` earlier in the same list.",
       "",
       "  raw     RAW photo + source -> the same video endpoint",
@@ -556,6 +608,23 @@ function usage(): never {
       "          Identical to `video` except the reference image is your real",
       "          photo. Tests whether Seedance actually refuses a real face —",
       "          the premise the character sheet exists to satisfy.",
+      "",
+      "  pair    TWO+ sheets + a two-person source -> the video endpoint",
+      "          Needs: SHEET_PATHS with at least two entries, and a source",
+      "                 clip with two people in it.",
+      "          Does @Image1 land on the person the prompt says it should?",
+      "",
+      "  swap    The same call as `pair`, references REVERSED.",
+      "          Needs: the same things pair does.",
+      "          The decisive one. Run it straight after pair and compare. If",
+      "          the two outputs match, the model is matching people by",
+      "          appearance and neither position nor your prompt's wording is",
+      "          doing anything — which means per-person targeting does not",
+      "          work and MVP is single-character templates.",
+      "",
+      "          Use two people of the SAME GENDER, similar age and build.",
+      "          A man-and-woman pair maps correctly on appearance alone and",
+      "          tells you nothing.",
       "",
       "Every test is a paid call. Outputs and JSON sidecars land in",
       "fixtures/out/, timestamped, never overwriting.",
@@ -608,7 +677,7 @@ type Plan = {
   photoPaths: string[];
   sourcePath: string | null;
   sourceDuration: number | null;
-  sheetPath: string | null;
+  sheetPaths: string[];
   sheetPrompt: string | null;
   editPrompt: string | null;
 };
@@ -631,7 +700,8 @@ async function preflight(tests: Test[]): Promise<Plan> {
   }
 
   const needsPhotos = tests.includes("sheet") || tests.includes("raw");
-  const needsSource = tests.includes("video") || tests.includes("raw");
+  const needsSource = tests.some((t) => t !== "sheet");
+  const needsPair = tests.includes("pair") || tests.includes("swap");
 
   const imageSizeLabel = tests.includes("sheet")
     ? checkImageSize(CONFIG.image.imageSize)
@@ -675,35 +745,85 @@ async function preflight(tests: Test[]): Promise<Plan> {
     }
   }
 
-  let sheetPath: string | null = null;
-  if (tests.includes("video")) {
-    if (SHEET_PATH !== "") {
-      sheetPath = resolve(FIXTURES, SHEET_PATH);
-      if (!(await exists(sheetPath))) {
+  let sheetPaths: string[] = [];
+  if (needsPair) {
+    if (SHEET_PATHS.length < 2) {
+      die(
+        [
+          `pair/swap need at least two sheets. SHEET_PATHS has ${SHEET_PATHS.length}.`,
+          "",
+          "Set them at the top of this script:",
+          "",
+          "    const SHEET_PATHS = [",
+          '      "out/20260907-190420-sheet.png",',
+          '      "out/20260907-192230-sheet.png",',
+          "    ];",
+          "",
+          "There is no fallback to generating them. The `sheet` test produces",
+          "one sheet per invocation, so a second one cannot appear mid-run",
+          "without a paid call you did not ask for. Run `sheet` twice, with",
+          "different CONFIG.photos each time, then list both here.",
+          "",
+          "The two people must be the SAME GENDER and similar in age and build.",
+          "A man-and-woman pair maps correctly on appearance alone, whether or",
+          "not the model read the prompt — that is a false pass, and it is the",
+          "one result that would send you off building on nothing.",
+        ].join("\n"),
+      );
+    }
+    if (SHEET_PATHS.length > IMAGE_COUNT_MAX) {
+      die(
+        `SHEET_PATHS has ${SHEET_PATHS.length} entries. Seedance accepts at most ${IMAGE_COUNT_MAX} reference images.`,
+      );
+    }
+
+    sheetPaths = SHEET_PATHS.map((p) => resolve(FIXTURES, p));
+    const missing: string[] = [];
+    for (const p of sheetPaths) {
+      if (!(await exists(p))) missing.push(p);
+    }
+    if (missing.length > 0) {
+      die(
+        [
+          "SHEET_PATHS names file(s) that do not exist:",
+          "",
+          ...missing.map((p) => `    ${p}`),
+          "",
+          "Paths are relative to fixtures/. Generated sheets land in",
+          `    ${OUT}`,
+        ].join("\n"),
+      );
+    }
+  } else if (tests.includes("video")) {
+    const first = SHEET_PATHS[0];
+    if (first !== undefined) {
+      const path = resolve(FIXTURES, first);
+      if (!(await exists(path))) {
         die(
           [
-            `SHEET_PATH points at a file that does not exist:`,
+            "SHEET_PATHS[0] points at a file that does not exist:",
             "",
-            `    ${sheetPath}`,
+            `    ${path}`,
             "",
-            "Fix the path at the top of this script, or clear SHEET_PATH and",
-            "add `sheet` to --test to generate a new one.",
+            "Fix the path at the top of this script, or empty SHEET_PATHS and",
+            "add `sheet` to the test list to generate a new one.",
           ].join("\n"),
         );
       }
+      sheetPaths = [path];
     } else if (!tests.includes("sheet")) {
       die(
         [
           "The video test needs a sheet, and there is no way to get one.",
           "",
-          "Either set SHEET_PATH at the top of this script to reuse a sheet",
+          "Either set SHEET_PATHS at the top of this script to reuse a sheet",
           "you already generated:",
           "",
-          '    const SHEET_PATH = "out/20260905-101500-sheet.png";',
+          '    const SHEET_PATHS = ["out/20260905-101500-sheet.png"];',
           "",
           "or generate a fresh one in the same run:",
           "",
-          "    npm run spike:fal -w server -- --test=sheet,video",
+          "    npm run spike:fal -w server -- sheet,video",
           "",
           "Not falling back to an implicit image call — that would spend money",
           "you did not ask to spend.",
@@ -711,7 +831,7 @@ async function preflight(tests: Test[]): Promise<Plan> {
       );
     } else if (tests.indexOf("sheet") > tests.indexOf("video")) {
       die(
-        "`video` is listed before `sheet`, so there is no sheet to use yet.\nReorder to --test=sheet,video.",
+        "`video` is listed before `sheet`, so there is no sheet to use yet.\nReorder to `sheet,video`.",
       );
     }
   }
@@ -737,7 +857,7 @@ async function preflight(tests: Test[]): Promise<Plan> {
           "then open a new terminal so PATH refreshes. Alternatively run this",
           "inside the server container, whose image already has ffmpeg:",
           "",
-          "    docker compose run --rm server npm run spike:fal -w server -- --test=video",
+          "    docker compose run --rm server npm run spike:fal -w server -- video",
           "",
           "The `sheet` test needs none of this — run that one on its own.",
         ].join("\n"),
@@ -787,8 +907,10 @@ async function preflight(tests: Test[]): Promise<Plan> {
   if (needsPhotos) {
     console.log(`  photos:    ${CONFIG.photos.join(", ")}`);
   }
-  if (sheetPath !== null) {
-    console.log(`  sheet:     ${sheetPath} (SHEET_PATH — no image call)`);
+  if (sheetPaths.length > 0) {
+    console.log(
+      `  sheets:    ${sheetPaths.map((p) => basename(p)).join(", ")} (SHEET_PATHS — no image call)`,
+    );
   }
   if (sourceDuration !== null) {
     console.log(`  source:    ${CONFIG.source}, ${sourceDuration.toFixed(2)}s`);
@@ -808,7 +930,7 @@ async function preflight(tests: Test[]): Promise<Plan> {
     photoPaths,
     sourcePath,
     sourceDuration,
-    sheetPath,
+    sheetPaths,
     sheetPrompt,
     editPrompt,
   };
@@ -957,20 +1079,30 @@ async function runSheet(plan: Plan): Promise<string> {
 // ---------------------------------------------------------------------------
 
 /**
- * `video` and `raw` are a controlled pair: same endpoint, same source clip,
- * same prompt and parameters. The ONLY difference is whether image_urls[0] is
- * a generated sheet or a real photo. Both go through this one function so the
- * two calls cannot drift apart as parameters get tuned — if they differ in any
- * other respect, neither result settles anything.
+ * Every video test is a controlled comparison against the others: same
+ * endpoint, same source clip, same parameters. Only one thing is ever allowed
+ * to vary, and it is always `image_urls`.
+ *
+ *   video vs raw    a generated sheet, or the real photo it came from
+ *   pair vs swap    the same two sheets, in one order or the reverse
+ *
+ * All four go through this one function so they cannot drift apart as
+ * parameters get tuned. If two runs differ in any other respect, neither
+ * result settles anything.
+ *
+ * `@ImageN` is numbered by position in this array, which is the whole reason
+ * swap is worth running: reverse the array and the prompt's `@Image1` now
+ * points at the other person. If the output does not change, nothing in the
+ * prompt is being read positionally at all.
  */
 function buildVideoInput(
   prompt: string,
-  referenceImageUrl: string,
+  referenceImageUrls: string[],
   sourceUrl: string,
   sourceDuration: number,
 ): Record<string, unknown> {
   const duration =
-    CONFIG.video.duration === "auto"
+    CONFIG.video.duration === "match-source"
       ? String(
           Math.min(
             DURATION_MAX,
@@ -979,20 +1111,24 @@ function buildVideoInput(
         )
       : CONFIG.video.duration;
 
-  return {
+  const input: Record<string, unknown> = {
     prompt,
-    image_urls: [referenceImageUrl],
+    image_urls: referenceImageUrls,
     video_urls: [sourceUrl],
     duration,
     resolution: CONFIG.video.resolution,
     generate_audio: CONFIG.video.generateAudio,
     aspect_ratio: CONFIG.video.aspectRatio,
   };
+
+  if (CONFIG.video.seed !== null) input["seed"] = CONFIG.video.seed;
+
+  return input;
 }
 
 async function runVideoCall(
-  test: "video" | "raw",
-  referencePath: string,
+  test: VideoTest,
+  referencePaths: string[],
   plan: Plan,
 ): Promise<void> {
   const ts = stamp();
@@ -1012,14 +1148,23 @@ async function runVideoCall(
   console.log(`\n${"=".repeat(72)}`);
   if (test === "video") {
     console.log("TEST: video — does the SHEET clear Seedance's face filter?");
-  } else {
+  } else if (test === "raw") {
     console.log("TEST: raw — does a REAL PHOTO get refused?");
     console.log(
       "  Same call as the video test. Only the reference image differs.",
     );
+  } else if (test === "pair") {
+    console.log("TEST: pair — do N references map to the right N people?");
+    console.log("  References sent in authored order. @Image1 is the first.");
+  } else {
+    console.log("TEST: swap — the same call, references REVERSED.");
+    console.log("  If the output matches `pair`, the model is matching people");
+    console.log("  by appearance and is not reading position at all.");
   }
   console.log(`  endpoint:  ${VIDEO_ENDPOINT}`);
-  console.log(`  reference: ${basename(referencePath)}`);
+  referencePaths.forEach((p, i) => {
+    console.log(`  @Image${i + 1}:   ${basename(p)}`);
+  });
   console.log("=".repeat(72));
 
   resetCost();
@@ -1027,17 +1172,19 @@ async function runVideoCall(
   let input: Record<string, unknown> = {};
 
   try {
-    const refBlob = await openAsBlob(referencePath, {
-      type: mimeOf(referencePath),
-    });
-    const refUrl = await fal.storage.upload(refBlob);
-    console.log(`  uploaded ${basename(referencePath)} -> ${refUrl}`);
+    const refUrls: string[] = [];
+    for (const path of referencePaths) {
+      const blob = await openAsBlob(path, { type: mimeOf(path) });
+      const url = await fal.storage.upload(blob);
+      console.log(`  uploaded ${basename(path)} -> ${url}`);
+      refUrls.push(url);
+    }
 
     const sourceBlob = await openAsBlob(sourcePath, { type: "video/mp4" });
     const sourceUrl = await fal.storage.upload(sourceBlob);
     console.log(`  uploaded ${basename(sourcePath)} -> ${sourceUrl}`);
 
-    input = buildVideoInput(prompt, refUrl, sourceUrl, sourceDuration);
+    input = buildVideoInput(prompt, refUrls, sourceUrl, sourceDuration);
     console.log(`  duration:  "${input["duration"] as string}" (string enum)`);
 
     const result = await fal.subscribe(VIDEO_ENDPOINT, {
@@ -1060,7 +1207,7 @@ async function runVideoCall(
         endpoint: VIDEO_ENDPOINT,
         prompt,
         promptFile: CONFIG.editPromptFile,
-        inputs: { reference: referencePath, source: sourcePath },
+        inputs: { references: referencePaths, source: sourcePath },
         parameters: input,
         result: "FAIL",
         requestId: result.requestId,
@@ -1075,7 +1222,18 @@ async function runVideoCall(
     await download(videoUrl, artifact);
     const outDuration = probeDuration(artifact);
 
-    const verdict = test === "raw" ? "RAW_PHOTO_ACCEPTED" : "PASS";
+    /**
+     * `pair` and `swap` never record PASS. The call succeeding says nothing
+     * about whether the right face landed on the right person, and a sidecar
+     * that claims PASS is one you will trust a month later without having
+     * checked. Only you can grade those two, by watching them.
+     */
+    const verdict =
+      test === "raw"
+        ? "RAW_PHOTO_ACCEPTED"
+        : test === "video"
+          ? "PASS"
+          : "RETURNED_VIDEO_UNGRADED";
 
     if (test === "raw") {
       console.log("\nTEST raw: RAW_PHOTO_ACCEPTED");
@@ -1090,7 +1248,14 @@ async function runVideoCall(
       console.log("");
       console.log("  No docs have been touched. That call is yours.");
     } else {
-      console.log("\nTEST video: PASS");
+      console.log(`\nTEST ${test}: RETURNED A VIDEO`);
+      if (test === "pair" || test === "swap") {
+        console.log("");
+        console.log("  Not a pass. Nothing here checks WHICH face landed on");
+        console.log("  which person — that is the whole question and only you");
+        console.log("  can answer it. Watch the file, then compare pair and");
+        console.log("  swap side by side.");
+      }
     }
 
     console.log(`  requestId: ${result.requestId}`);
@@ -1118,7 +1283,7 @@ async function runVideoCall(
       endpoint: VIDEO_ENDPOINT,
       prompt,
       promptFile: CONFIG.editPromptFile,
-      inputs: { reference: referencePath, source: sourcePath },
+      inputs: { references: referencePaths, source: sourcePath },
       parameters: input,
       result: verdict,
       requestId: result.requestId,
@@ -1162,7 +1327,7 @@ async function runVideoCall(
         endpoint: VIDEO_ENDPOINT,
         prompt,
         promptFile: CONFIG.editPromptFile,
-        inputs: { reference: referencePath, source: sourcePath },
+        inputs: { references: referencePaths, source: sourcePath },
         parameters: input,
         result: verdict,
         requestId: requestIdOf(err),
@@ -1177,7 +1342,7 @@ async function runVideoCall(
     }
 
     console.error(
-      `\nTEST video: FAIL${isRefusal(err) ? " — moderation refusal" : ""}`,
+      `\nTEST ${test}: FAIL${isRefusal(err) ? " — moderation refusal" : ""}`,
     );
     console.error(describeFalError(err));
     console.error(`  cost: ${reportedCost()}`);
@@ -1188,7 +1353,7 @@ async function runVideoCall(
       endpoint: VIDEO_ENDPOINT,
       prompt,
       promptFile: CONFIG.editPromptFile,
-      inputs: { reference: referencePath, source: sourcePath },
+      inputs: { references: referencePaths, source: sourcePath },
       parameters: input,
       result: isRefusal(err) ? "FAIL_REFUSED" : "FAIL",
       requestId: requestIdOf(err),
@@ -1215,17 +1380,25 @@ async function main(): Promise<void> {
     if (test === "sheet") {
       producedSheet = await runSheet(plan);
     } else if (test === "video") {
-      const sheet = plan.sheetPath ?? producedSheet;
-      if (sheet === null) {
+      const sheet = plan.sheetPaths[0] ?? producedSheet;
+      if (sheet === null || sheet === undefined) {
         die("Internal: video test reached with no sheet resolved.");
       }
-      await runVideoCall("video", sheet, plan);
-    } else {
+      await runVideoCall("video", [sheet], plan);
+    } else if (test === "raw") {
       const photo = plan.photoPaths[0];
       if (photo === undefined) {
         die("Internal: raw test reached with no photo resolved.");
       }
-      await runVideoCall("raw", photo, plan);
+      await runVideoCall("raw", [photo], plan);
+    } else {
+      if (plan.sheetPaths.length < 2) {
+        die(`Internal: ${test} test reached with fewer than two sheets.`);
+      }
+      // swap is pair with the array reversed, and nothing else changed.
+      const refs =
+        test === "swap" ? [...plan.sheetPaths].reverse() : plan.sheetPaths;
+      await runVideoCall(test, refs, plan);
     }
   }
 
