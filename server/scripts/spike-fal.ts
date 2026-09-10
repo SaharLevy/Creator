@@ -74,6 +74,13 @@ type SpikeConfig = {
     aspectRatio: string;
     seed: number | null;
   };
+  kling: {
+    source: string;
+    keepAudio: boolean;
+    tier: "standard" | "pro";
+    elementFrontal: string | null;
+    elementReferences: readonly string[];
+  };
 };
 
 const CONFIG: SpikeConfig = {
@@ -84,8 +91,16 @@ const CONFIG: SpikeConfig = {
     "sahar3.JPG",
   ],
 
-  /** 1.8-30.2s, MP4 or MOV, <=200 MB. Used by the video and raw tests. */
-  source: "source.mp4",
+  /**
+   * 1.8-30.2s, MP4 or MOV, <=200 MB. Used by the video and raw tests.
+   *
+   * nohuman.mp4 while the sheet is on trial: it is the top 200px of
+   * source.mp4 scaled up, so same footage and same encoder with both people
+   * cropped out — and it is the ONE video proven to pass moderation. That
+   * makes it a clean carrier: any refusal is unambiguously the sheet.
+   * Switch back to source.mp4 once the reference question is settled.
+   */
+  source: "nohuman.mp4",
 
   /**
    * Prompt files live in scripts/prompts/ and are plain text — no quoting, no
@@ -103,7 +118,7 @@ const CONFIG: SpikeConfig = {
    * @Image and @Video are numbered per array, so @Video1 is video_urls[0] no
    * matter how many images are attached.
    */
-  editPromptFile: "edit-cockpit.txt",
+  editPromptFile: "edit-cockpit-element.txt",
 
   image: {
     /** auto | low | medium | high */
@@ -176,6 +191,50 @@ const CONFIG: SpikeConfig = {
      */
     seed: 20260910,
   },
+
+  kling: {
+    /**
+     * Its own source file, because Kling's limits differ from Seedance's:
+     * 3-15s, and every edge between 720 and 3840px. source.mp4 is 480x854 and
+     * fails the minimum, so source720.mp4 is it upscaled with lanczos:
+     *
+     *   ffmpeg -i source.mp4 -vf "scale=720:1280:flags=lanczos" \
+     *          -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p \
+     *          -c:a copy source720.mp4
+     *
+     * Same footage, same framing, same 6.05s — only the pixel count differs,
+     * so a result here is still comparable with the Seedance runs.
+     */
+    source: "source720.mp4",
+
+    /** The source has an AAC track. FFmpeg lays licensed audio later anyway. */
+    keepAudio: false,
+
+    /** standard $0.126/s · pro $0.168/s. Quality, not policy — both moderate alike. */
+    tier: "pro",
+
+    /**
+     * Kling's `elements` field, and the reason this test exists in its second
+     * form. The first run passed the sheet in `image_urls`, which the schema
+     * calls "reference images for style/appearance" — a weak hint. The result
+     * was recognisable but flat: neutral expression, soft skin, and it kept
+     * the original man's slim build despite the prompt asking for Sahar's.
+     *
+     * `elements` is the character mechanism instead — "elements
+     * (characters/objects) to include", a frontal view plus 1-3 further
+     * angles, cited in the prompt as @Element1. It is the API's own version of
+     * a character sheet.
+     *
+     * Real photos rather than a generated sheet, on purpose. The sheet only
+     * ever existed because Seedance refused raw photos; Kling has no such
+     * rule, and a real photograph carries detail no generated sheet does.
+     * If this works, the whole sheet step can go.
+     *
+     * Set elementFrontal to null to fall back to the old image_urls path.
+     */
+    elementFrontal: "sahar1.JPG",
+    elementReferences: ["sahar2.JPG", "sahar3.JPG"],
+  },
 };
 
 // ===========================================================================
@@ -192,6 +251,53 @@ const PROMPTS = resolve(HERE, "prompts");
  */
 const IMAGE_ENDPOINT = "openai/gpt-image-2/edit";
 const VIDEO_ENDPOINT = "bytedance/seedance-2.5/reference-to-video";
+
+/**
+ * ByteDance's own image model, kept ALONGSIDE gpt-image-2 rather than
+ * replacing it, so the two sheets can be compared.
+ *
+ * On 2026-09-10 Seedance refused the gpt-image-2 sheet with
+ * `partner_validation_failed`. ByteDance documents an allowlist of references
+ * it accepts — faces from Seedance itself, tail-frames of Seedance videos, and
+ * faces from Seedream — which suggests the refusal turns on PROVENANCE and not
+ * only on photorealism. An OpenAI model's output is not on that list.
+ *
+ * So: same photos, same prompt, same output size, ByteDance's model. Then ask
+ * Seedance whether it accepts its own family's work.
+ */
+const IMAGE_ENDPOINT_SEEDREAM = "bytedance/seedream/v5/pro/edit";
+
+/**
+ * A different model family entirely, and the reason it is here: Seedance
+ * refused a photoreal likeness from THREE different sources — gpt-image-2, a
+ * plain portrait crop, and ByteDance's own Seedream. The remaining question is
+ * whether that is ByteDance policy or an industry-wide one, and the only way
+ * to answer it is to send the same reference somewhere else.
+ *
+ * Conveniently Kling cites references the same way — `@Video1`, `@Image1` — so
+ * the prompts port across almost unchanged and the comparison stays honest.
+ *
+ * `standard` rather than `pro` or `4k`: this is a moderation question, and the
+ * tiers differ in output quality, not in policy. $0.126/s against $0.168 and
+ * $0.42.
+ */
+const KLING_ENDPOINTS = {
+  standard: "fal-ai/kling-video/o3/standard/video-to-video/edit",
+  pro: "fal-ai/kling-video/o3/pro/video-to-video/edit",
+} as const;
+
+/**
+ * $/second, from fal's pricing page on 2026-09-10. Used only to print what a
+ * run will cost before it runs — there is no 4k entry because 4k ($0.42/s) is
+ * not worth paying while the source is an upscaled 480p clip.
+ */
+const KLING_PRICE_PER_SECOND = { standard: 0.126, pro: 0.168 } as const;
+
+/** Kling's own limits on the source clip. Narrower than Seedance's. */
+const KLING_SOURCE_MIN_SECONDS = 3;
+const KLING_SOURCE_MAX_SECONDS = 15;
+const KLING_EDGE_MIN = 720;
+const KLING_EDGE_MAX = 3840;
 
 /** Seedance rejects reference videos outside this window with a 422. */
 const SOURCE_MIN_SECONDS = 1.8;
@@ -218,11 +324,54 @@ const IMAGE_PIXELS_MAX = 8_294_400;
 /** Above this the vendor calls the size experimental, not invalid. */
 const IMAGE_PIXELS_EXPERIMENTAL = 2560 * 1440;
 
-const TESTS = ["sheet", "video", "raw", "pair", "swap"] as const;
+/**
+ * Seedream's limits are its own and NARROWER at the top than gpt-image-2's:
+ * total pixels between 1024x1024 and 2048x2048, aspect between 1/16 and 16.
+ * No multiple-of-16 rule and no quality/background parameters.
+ *
+ * 1808x2256 (4.07 MP) satisfies both models, which is why the sheet keeps that
+ * size — a sheet generated at a different resolution would not be a fair
+ * comparison against the gpt-image-2 one.
+ */
+const SEEDREAM_PIXELS_MIN = 1024 * 1024;
+const SEEDREAM_PIXELS_MAX = 2048 * 2048;
+const SEEDREAM_ASPECT_MAX = 16;
+
+const TESTS = [
+  "sheet",
+  "sheet-seedream",
+  "video",
+  "raw",
+  "pair",
+  "swap",
+  "kling",
+] as const;
 type Test = (typeof TESTS)[number];
 
-/** Everything except `sheet` goes through the one video endpoint. */
-type VideoTest = Exclude<Test, "sheet">;
+/** The tests that call an image model rather than the video endpoint. */
+const SHEET_TESTS = ["sheet", "sheet-seedream"] as const;
+type SheetTest = (typeof SHEET_TESTS)[number];
+
+const VIDEO_TESTS = ["video", "raw", "pair", "swap"] as const;
+type VideoTest = (typeof VIDEO_TESTS)[number];
+
+/**
+ * Kling stands apart from VIDEO_TESTS: different vendor, different input
+ * shape (`video_url` singular, no duration on the edit endpoint), different
+ * source limits. Sharing runVideoCall with it would mean branching inside the
+ * one function whose whole job is to keep the Seedance calls identical.
+ */
+function isKlingTest(test: Test): test is "kling" {
+  return test === "kling";
+}
+
+function isSheetTest(test: Test): test is SheetTest {
+  return (SHEET_TESTS as readonly string[]).includes(test);
+}
+
+function isVideoTest(test: Test): test is VideoTest {
+  return (VIDEO_TESTS as readonly string[]).includes(test);
+}
 
 /**
  * The raw test's outcome. A refusal only counts as confirmation if we can name
@@ -417,6 +566,35 @@ function probeDuration(path: string): number {
   return seconds;
 }
 
+/** Kling bounds the pixel dimensions, so preflight has to know them. */
+function probeDimensions(path: string): { width: number; height: number } {
+  const out = execFileSync(
+    "ffprobe",
+    [
+      "-v",
+      "error",
+      "-select_streams",
+      "v:0",
+      "-show_entries",
+      "stream=width,height",
+      "-of",
+      "csv=p=0",
+      path,
+    ],
+    { encoding: "utf8" },
+  );
+  const [width, height] = out.trim().split(",").map(Number);
+  if (
+    width === undefined ||
+    height === undefined ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height)
+  ) {
+    die(`ffprobe could not read dimensions from ${path}.`);
+  }
+  return { width, height };
+}
+
 /**
  * Reads a prompt from scripts/prompts/. Plain text so prompts can be edited
  * without fighting quoting or JSON escaping.
@@ -521,6 +699,48 @@ function checkImageSize(size: SpikeConfig["image"]["imageSize"]): string {
     : `${width}x${height} (${mp} MP)`;
 }
 
+/** The same idea as checkImageSize, against Seedream's narrower bounds. */
+function checkSeedreamImageSize(size: SpikeConfig["image"]["imageSize"]): string {
+  if (typeof size === "string") {
+    return `"${size}" (preset — Seedream's own, e.g. auto_2K)`;
+  }
+
+  const { width, height } = size;
+  const pixels = width * height;
+  const aspect = Math.max(width / height, height / width);
+  const problems: string[] = [];
+
+  if (pixels < SEEDREAM_PIXELS_MIN) {
+    problems.push(
+      `${pixels.toLocaleString()} total pixels is below Seedream's ${SEEDREAM_PIXELS_MIN.toLocaleString()} minimum`,
+    );
+  }
+  if (pixels > SEEDREAM_PIXELS_MAX) {
+    problems.push(
+      `${pixels.toLocaleString()} total pixels is above Seedream's ${SEEDREAM_PIXELS_MAX.toLocaleString()} maximum`,
+    );
+  }
+  if (aspect > SEEDREAM_ASPECT_MAX) {
+    problems.push(
+      `aspect ratio ${aspect.toFixed(2)}:1 exceeds the ${SEEDREAM_ASPECT_MAX}:1 limit`,
+    );
+  }
+
+  if (problems.length > 0) {
+    die(
+      [
+        `CONFIG.image.imageSize is ${width}x${height}, which Seedream will reject:`,
+        "",
+        ...problems.map((p) => `    ${p}`),
+        "",
+        "Failing here rather than paying for the 422.",
+      ].join("\n"),
+    );
+  }
+
+  return `${width}x${height} (${(pixels / 1_000_000).toFixed(2)} MP)`;
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await access(path);
@@ -597,6 +817,16 @@ function usage(): never {
       "          Needs: VENDOR_API_KEY and the photos named in CONFIG.photos",
       "          No ffmpeg, no source clip. Cheapest test.",
       "",
+      "  sheet-seedream",
+      "          The same photos and prompt -> bytedance/seedream/v5/pro/edit",
+      "          Needs: VENDOR_API_KEY and CONFIG.photos",
+      "          Seedance refused the gpt-image-2 sheet as a likeness of a",
+      "          real person. ByteDance says it accepts references made by its",
+      "          OWN models, so this asks whether the refusal is about",
+      "          provenance rather than realism. Two ways to fail: refused, or",
+      "          it returns a sheet that no longer looks like the person.",
+      "          Look at it before running `video`.",
+      "",
       "  video   sheet + source -> bytedance/seedance-2.5/reference-to-video",
       "          Needs: VENDOR_API_KEY, fixtures/source.mp4, ffprobe,",
       "                 and a sheet — either SHEET_PATHS[0] in this file, or",
@@ -608,6 +838,13 @@ function usage(): never {
       "          Identical to `video` except the reference image is your real",
       "          photo. Tests whether Seedance actually refuses a real face —",
       "          the premise the character sheet exists to satisfy.",
+      "",
+      "  kling   the SAME sheet + source720.mp4 -> Kling o3 standard",
+      "          Needs: VENDOR_API_KEY, SHEET_PATHS[0], fixtures/source720.mp4",
+      "          Seedance refused a photoreal likeness from three different",
+      "          sources. This asks whether that is ByteDance's policy or the",
+      "          whole industry's. $0.126/s, so about $0.76 on a 6s clip —",
+      "          and $0 if it refuses.",
       "",
       "  pair    TWO+ sheets + a two-person source -> the video endpoint",
       "          Needs: SHEET_PATHS with at least two entries, and a source",
@@ -680,6 +917,10 @@ type Plan = {
   sheetPaths: string[];
   sheetPrompt: string | null;
   editPrompt: string | null;
+  klingSourcePath: string | null;
+  klingSourceDuration: number | null;
+  klingFrontalPath: string | null;
+  klingReferencePaths: string[];
 };
 
 async function preflight(tests: Test[]): Promise<Plan> {
@@ -699,20 +940,30 @@ async function preflight(tests: Test[]): Promise<Plan> {
     );
   }
 
-  const needsPhotos = tests.includes("sheet") || tests.includes("raw");
-  const needsSource = tests.some((t) => t !== "sheet");
+  const anySheet = tests.some(isSheetTest);
+  const needsPhotos = anySheet || tests.includes("raw");
+  const needsSource = tests.some(isVideoTest);
   const needsPair = tests.includes("pair") || tests.includes("swap");
+  const needsKling = tests.some(isKlingTest);
 
+  /**
+   * Each image model has its own bounds, so the size is checked against the
+   * one that will actually be called. 1808x2256 satisfies both, which is the
+   * point — a sheet generated at a different size would not be comparable.
+   */
   const imageSizeLabel = tests.includes("sheet")
     ? checkImageSize(CONFIG.image.imageSize)
-    : null;
+    : tests.includes("sheet-seedream")
+      ? checkSeedreamImageSize(CONFIG.image.imageSize)
+      : null;
 
-  const sheetPrompt = tests.includes("sheet")
+  const sheetPrompt = anySheet
     ? await loadPrompt(CONFIG.sheetPromptFile, "sheet")
     : null;
-  const editPrompt = needsSource
-    ? await loadPrompt(CONFIG.editPromptFile, "video/raw")
-    : null;
+  const editPrompt =
+    needsSource || needsKling
+      ? await loadPrompt(CONFIG.editPromptFile, "video/raw/kling")
+      : null;
 
   let photoPaths: string[] = [];
   if (needsPhotos) {
@@ -794,7 +1045,10 @@ async function preflight(tests: Test[]): Promise<Plan> {
         ].join("\n"),
       );
     }
-  } else if (tests.includes("video")) {
+  } else if (
+    tests.includes("video") ||
+    (needsKling && CONFIG.kling.elementFrontal === null)
+  ) {
     const first = SHEET_PATHS[0];
     if (first !== undefined) {
       const path = resolve(FIXTURES, first);
@@ -811,10 +1065,10 @@ async function preflight(tests: Test[]): Promise<Plan> {
         );
       }
       sheetPaths = [path];
-    } else if (!tests.includes("sheet")) {
+    } else if (!anySheet) {
       die(
         [
-          "The video test needs a sheet, and there is no way to get one.",
+          "This test needs a reference sheet, and there is no way to get one.",
           "",
           "Either set SHEET_PATHS at the top of this script to reuse a sheet",
           "you already generated:",
@@ -838,7 +1092,7 @@ async function preflight(tests: Test[]): Promise<Plan> {
 
   let sourcePath: string | null = null;
   let sourceDuration: number | null = null;
-  if (needsSource) {
+  if (needsSource || needsKling) {
     try {
       execFileSync("ffprobe", ["-version"], { stdio: "ignore" });
     } catch {
@@ -864,6 +1118,9 @@ async function preflight(tests: Test[]): Promise<Plan> {
       );
     }
 
+  }
+
+  if (needsSource) {
     sourcePath = resolve(FIXTURES, CONFIG.source);
     if (!(await exists(sourcePath))) {
       die(
@@ -897,6 +1154,91 @@ async function preflight(tests: Test[]): Promise<Plan> {
     }
   }
 
+  let klingSourcePath: string | null = null;
+  let klingSourceDuration: number | null = null;
+  let klingFrontalPath: string | null = null;
+  const klingReferencePaths: string[] = [];
+  if (needsKling) {
+    if (CONFIG.kling.elementFrontal !== null) {
+      klingFrontalPath = resolve(FIXTURES, CONFIG.kling.elementFrontal);
+      for (const r of CONFIG.kling.elementReferences) {
+        klingReferencePaths.push(resolve(FIXTURES, r));
+      }
+
+      if (klingReferencePaths.length > 3) {
+        die(
+          `CONFIG.kling.elementReferences has ${klingReferencePaths.length} entries. Kling accepts 1-3 additional angles.`,
+        );
+      }
+
+      const missing: string[] = [];
+      for (const p of [klingFrontalPath, ...klingReferencePaths]) {
+        if (!(await exists(p))) missing.push(basename(p));
+      }
+      if (missing.length > 0) {
+        die(
+          [
+            `Missing Kling element image(s): ${missing.join(", ")}`,
+            "",
+            `Put them in: ${FIXTURES}`,
+            "",
+            "These are the frontal view and 1-3 further angles of the person.",
+            "Set CONFIG.kling.elementFrontal to null to fall back to sending",
+            "SHEET_PATHS[0] as a plain style reference instead.",
+          ].join("\n"),
+        );
+      }
+    }
+
+    klingSourcePath = resolve(FIXTURES, CONFIG.kling.source);
+    if (!(await exists(klingSourcePath))) {
+      die(
+        [
+          `Missing Kling source clip: ${CONFIG.kling.source}`,
+          "",
+          `Put it in: ${FIXTURES}`,
+          "",
+          "Kling needs every edge between 720 and 3840px, which source.mp4",
+          "at 480x854 does not satisfy. Upscale it:",
+          "",
+          `    ffmpeg -i source.mp4 -vf "scale=720:1280:flags=lanczos" \\`,
+          `           -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p \\`,
+          `           -c:a copy ${CONFIG.kling.source}`,
+        ].join("\n"),
+      );
+    }
+
+    const { width, height } = probeDimensions(klingSourcePath);
+    const shortest = Math.min(width, height);
+    const longest = Math.max(width, height);
+    if (shortest < KLING_EDGE_MIN || longest > KLING_EDGE_MAX) {
+      die(
+        [
+          `${CONFIG.kling.source} is ${width}x${height}.`,
+          "",
+          `Kling requires every edge between ${KLING_EDGE_MIN} and ${KLING_EDGE_MAX}px.`,
+          "Rescale it rather than paying for the rejection.",
+        ].join("\n"),
+      );
+    }
+
+    klingSourceDuration = probeDuration(klingSourcePath);
+    if (
+      klingSourceDuration < KLING_SOURCE_MIN_SECONDS ||
+      klingSourceDuration > KLING_SOURCE_MAX_SECONDS
+    ) {
+      die(
+        [
+          `${CONFIG.kling.source} is ${klingSourceDuration.toFixed(2)}s.`,
+          "",
+          `Kling accepts ${KLING_SOURCE_MIN_SECONDS}-${KLING_SOURCE_MAX_SECONDS}s. Note this is NARROWER at the`,
+          `bottom than Seedance's ${SOURCE_MIN_SECONDS}s, so a clip that is fine for one`,
+          "can be rejected by the other.",
+        ].join("\n"),
+      );
+    }
+  }
+
   await mkdir(OUT, { recursive: true });
   fal.config({ credentials: key, fetch: capturingFetch });
 
@@ -914,6 +1256,11 @@ async function preflight(tests: Test[]): Promise<Plan> {
   }
   if (sourceDuration !== null) {
     console.log(`  source:    ${CONFIG.source}, ${sourceDuration.toFixed(2)}s`);
+  }
+  if (klingSourceDuration !== null) {
+    console.log(
+      `  kling src: ${CONFIG.kling.source}, ${klingSourceDuration.toFixed(2)}s`,
+    );
   }
   if (sheetPrompt !== null) {
     console.log(`  prompt:    prompts/${CONFIG.sheetPromptFile}`);
@@ -933,6 +1280,10 @@ async function preflight(tests: Test[]): Promise<Plan> {
     sheetPaths,
     sheetPrompt,
     editPrompt,
+    klingSourcePath,
+    klingSourceDuration,
+    klingFrontalPath,
+    klingReferencePaths,
   };
 }
 
@@ -947,31 +1298,50 @@ function mimeOf(path: string): string {
   return "image/jpeg";
 }
 
-async function runSheet(plan: Plan): Promise<string> {
+/**
+ * Both sheet tests run through here. Same photos, same prompt, same output
+ * size — only the endpoint and its parameter names differ, which is exactly
+ * the property that makes the two sheets comparable. Seedream has no
+ * `quality` or `background`; gpt-image-2 has no `enable_safety_checker`.
+ */
+async function runSheet(plan: Plan, test: SheetTest): Promise<string> {
+  const seedream = test === "sheet-seedream";
+  const endpoint = seedream ? IMAGE_ENDPOINT_SEEDREAM : IMAGE_ENDPOINT;
+
   const ts = stamp();
-  const artifact = resolve(OUT, `${ts}-sheet.${CONFIG.image.outputFormat}`);
-  const sidecarPath = resolve(OUT, `${ts}-sheet.json`);
+  const artifact = resolve(OUT, `${ts}-${test}.${CONFIG.image.outputFormat}`);
+  const sidecarPath = resolve(OUT, `${ts}-${test}.json`);
 
   const prompt = plan.sheetPrompt;
   if (prompt === null)
     die("Internal: sheet test reached with no prompt loaded.");
 
   console.log(`\n${"=".repeat(72)}`);
-  console.log("TEST: sheet — character sheet from real photo(s)");
-  console.log(`  endpoint: ${IMAGE_ENDPOINT}`);
+  console.log(`TEST: ${test} — character sheet from real photo(s)`);
+  console.log(`  endpoint: ${endpoint}`);
   console.log(`  photos:   ${CONFIG.photos.length}`);
   console.log(`  prompt:   prompts/${CONFIG.sheetPromptFile}`);
+  if (seedream) {
+    console.log("  asking:   will ByteDance's own model build this likeness,");
+    console.log("            and will Seedance then accept its output?");
+  }
   console.log("=".repeat(72));
 
   resetCost();
 
-  const parameters = {
-    quality: CONFIG.image.quality,
-    output_format: CONFIG.image.outputFormat,
-    num_images: CONFIG.image.numImages,
-    image_size: CONFIG.image.imageSize,
-    background: CONFIG.image.background,
-  };
+  const parameters = seedream
+    ? {
+        output_format: CONFIG.image.outputFormat,
+        num_images: CONFIG.image.numImages,
+        image_size: CONFIG.image.imageSize,
+      }
+    : {
+        quality: CONFIG.image.quality,
+        output_format: CONFIG.image.outputFormat,
+        num_images: CONFIG.image.numImages,
+        image_size: CONFIG.image.imageSize,
+        background: CONFIG.image.background,
+      };
 
   try {
     const imageUrls: string[] = [];
@@ -982,7 +1352,7 @@ async function runSheet(plan: Plan): Promise<string> {
       imageUrls.push(url);
     }
 
-    const result = await fal.subscribe(IMAGE_ENDPOINT, {
+    const result = await fal.subscribe(endpoint, {
       input: {
         prompt,
         image_urls: imageUrls,
@@ -1001,9 +1371,9 @@ async function runSheet(plan: Plan): Promise<string> {
     const sheetUrl = result.data.images?.[0]?.url;
     if (sheetUrl === undefined) {
       await writeSidecar(sidecarPath, {
-        test: "sheet",
+        test,
         timestamp: ts,
-        endpoint: IMAGE_ENDPOINT,
+        endpoint,
         prompt,
         promptFile: CONFIG.sheetPromptFile,
         inputs: { photos: plan.photoPaths },
@@ -1020,15 +1390,15 @@ async function runSheet(plan: Plan): Promise<string> {
 
     await download(sheetUrl, artifact);
 
-    console.log("\nTEST sheet: PASS");
+    console.log(`\nTEST ${test}: PASS`);
     console.log(`  requestId: ${result.requestId}`);
     console.log(`  saved:     ${artifact}`);
     console.log(`  cost:      ${reportedCost()}`);
 
     await writeSidecar(sidecarPath, {
-      test: "sheet",
+      test,
       timestamp: ts,
-      endpoint: IMAGE_ENDPOINT,
+      endpoint,
       prompt,
       promptFile: CONFIG.sheetPromptFile,
       inputs: { photos: plan.photoPaths },
@@ -1048,15 +1418,15 @@ async function runSheet(plan: Plan): Promise<string> {
     return artifact;
   } catch (err) {
     console.error(
-      `\nTEST sheet: FAIL${isRefusal(err) ? " — moderation refusal" : ""}`,
+      `\nTEST ${test}: FAIL${isRefusal(err) ? " — moderation refusal" : ""}`,
     );
     console.error(describeFalError(err));
     console.error(`  cost: ${reportedCost()}`);
 
     await writeSidecar(sidecarPath, {
-      test: "sheet",
+      test,
       timestamp: ts,
-      endpoint: IMAGE_ENDPOINT,
+      endpoint,
       prompt,
       promptFile: CONFIG.sheetPromptFile,
       inputs: { photos: plan.photoPaths },
@@ -1369,6 +1739,239 @@ async function runVideoCall(
 }
 
 // ---------------------------------------------------------------------------
+// Test: kling — the same reference, a different model family
+// ---------------------------------------------------------------------------
+
+/**
+ * Seedance refused a photoreal likeness from three different sources. This
+ * asks whether that is ByteDance's policy or the whole industry's, by sending
+ * the SAME sheet to Kling with the same footage and an equivalent prompt.
+ *
+ * Kling's input shape differs from Seedance's in ways worth knowing:
+ *   video_url   singular, not an array
+ *   duration    absent on the edit endpoint — output length follows the source
+ *   keep_audio  keeps the SOURCE's audio; it does not generate any
+ *   elements    a first-class "character" input we are deliberately not using
+ *               yet, so this call stays comparable to the Seedance ones
+ */
+async function runKlingCall(plan: Plan): Promise<void> {
+  const ts = stamp();
+  const artifact = resolve(OUT, `${ts}-kling.mp4`);
+  const sidecarPath = resolve(OUT, `${ts}-kling.json`);
+
+  const sourcePath = plan.klingSourcePath;
+  const sourceDuration = plan.klingSourceDuration;
+  if (sourcePath === null || sourceDuration === null) {
+    die("Internal: kling test reached without a probed source clip.");
+  }
+
+  const prompt = plan.editPrompt;
+  if (prompt === null) die("Internal: kling test reached with no prompt.");
+
+  const tier = CONFIG.kling.tier;
+  const endpoint = KLING_ENDPOINTS[tier];
+  const rate = KLING_PRICE_PER_SECOND[tier];
+
+  /**
+   * Two ways to hand Kling a character, and they are not equivalent:
+   * `elements` carries identity, `image_urls` only carries style. Preflight
+   * has already resolved whichever this run uses.
+   */
+  const useElements = plan.klingFrontalPath !== null;
+  const reference = plan.sheetPaths[0];
+  if (!useElements && reference === undefined) {
+    die("Internal: kling test reached with neither an element nor a sheet.");
+  }
+
+  /** What actually went in, for the sidecar, whichever path was taken. */
+  const klingReferenceList = useElements
+    ? [plan.klingFrontalPath as string, ...plan.klingReferencePaths]
+    : [reference as string];
+
+  console.log(`\n${"=".repeat(72)}`);
+  console.log(`TEST: kling — ${tier} tier, ${useElements ? "@Element1" : "@Image1"}`);
+  console.log(`  endpoint:  ${endpoint}`);
+  if (useElements) {
+    console.log(`  frontal:   ${basename(plan.klingFrontalPath ?? "")}`);
+    for (const p of plan.klingReferencePaths) {
+      console.log(`  angle:     ${basename(p)}`);
+    }
+  } else {
+    console.log(`  @Image1:   ${basename(reference ?? "")}`);
+  }
+  console.log(`  @Video1:   ${basename(sourcePath)}`);
+  console.log(`  prompt:    prompts/${CONFIG.editPromptFile}`);
+  console.log(
+    `  price:     $${rate}/s — about $${(rate * sourceDuration).toFixed(2)} if it runs`,
+  );
+  console.log("=".repeat(72));
+
+  resetCost();
+
+  let input: Record<string, unknown> = {};
+
+  try {
+    const uploadImage = async (path: string): Promise<string> => {
+      const blob = await openAsBlob(path, { type: mimeOf(path) });
+      const url = await fal.storage.upload(blob);
+      console.log(`  uploaded ${basename(path)} -> ${url}`);
+      return url;
+    };
+
+    let frontalUrl: string | null = null;
+    const angleUrls: string[] = [];
+    let refUrl: string | null = null;
+
+    if (useElements) {
+      frontalUrl = await uploadImage(plan.klingFrontalPath as string);
+      for (const p of plan.klingReferencePaths) {
+        angleUrls.push(await uploadImage(p));
+      }
+    } else {
+      refUrl = await uploadImage(reference as string);
+    }
+
+    const sourceBlob = await openAsBlob(sourcePath, { type: "video/mp4" });
+    const sourceUrl = await fal.storage.upload(sourceBlob);
+    console.log(`  uploaded ${basename(sourcePath)} -> ${sourceUrl}`);
+
+    /**
+     * Built as a typed literal rather than a loose record: the client knows
+     * this endpoint's schema, so a typo in a field name is a compile error
+     * instead of a 422. `input` is kept for the sidecar.
+     */
+    const klingInput = useElements
+      ? {
+          prompt,
+          video_url: sourceUrl,
+          elements: [
+            {
+              frontal_image_url: frontalUrl as string,
+              reference_image_urls: angleUrls,
+            },
+          ],
+          keep_audio: CONFIG.kling.keepAudio,
+        }
+      : {
+          prompt,
+          video_url: sourceUrl,
+          image_urls: [refUrl as string],
+          keep_audio: CONFIG.kling.keepAudio,
+        };
+    input = klingInput;
+
+    const result = await fal.subscribe(endpoint, {
+      input: klingInput,
+      logs: true,
+      onQueueUpdate: (update) => {
+        if (update.status === "IN_PROGRESS") {
+          for (const log of update.logs ?? []) {
+            console.log(`  [fal] ${log.message}`);
+          }
+        }
+      },
+    });
+
+    const videoUrl = result.data.video?.url;
+    if (videoUrl === undefined) {
+      await writeSidecar(sidecarPath, {
+        test: "kling",
+        timestamp: ts,
+        endpoint,
+        prompt,
+        promptFile: CONFIG.editPromptFile,
+        inputs: { references: klingReferenceList, source: sourcePath },
+        parameters: input,
+        result: "FAIL",
+        requestId: result.requestId,
+        httpStatus: 200,
+        billableUnits: [...billableUnits],
+        artifact: null,
+        vendorResponse: result.data,
+      });
+      die(`No video returned. requestId ${result.requestId}`);
+    }
+
+    await download(videoUrl, artifact);
+    const outDuration = probeDuration(artifact);
+
+    console.log("\nTEST kling: ACCEPTED THE LIKENESS");
+    console.log("");
+    console.log("  Kling did not refuse a reference Seedance rejected three");
+    console.log("  times. The filter is ByteDance's, not the industry's.");
+    console.log("");
+    console.log(`  requestId: ${result.requestId}`);
+    console.log(`  saved:     ${artifact}`);
+    console.log(`  cost:      ${reportedCost()}`);
+    console.log("");
+    console.log(`  source duration: ${sourceDuration.toFixed(2)}s`);
+    console.log(`  output duration: ${outDuration.toFixed(2)}s`);
+
+    const drift = Math.abs(outDuration - sourceDuration);
+    if (drift > 0.1) {
+      console.log("");
+      console.log(`  NOTE: durations differ by ${drift.toFixed(2)}s.`);
+      console.log("  In the real pipeline this is a duration_mismatch failure.");
+    }
+
+    console.log("");
+    console.log("  Now watch it. Passing moderation is not the same as being");
+    console.log("  usable — check the likeness, the wardrobe and whether his");
+    console.log("  performance survived.");
+
+    await writeSidecar(sidecarPath, {
+      test: "kling",
+      timestamp: ts,
+      endpoint,
+      prompt,
+      promptFile: CONFIG.editPromptFile,
+      inputs: { references: klingReferenceList, source: sourcePath },
+      parameters: input,
+      result: "ACCEPTED_UNGRADED",
+      requestId: result.requestId,
+      httpStatus: 200,
+      billableUnits: [...billableUnits],
+      artifact,
+      vendorResponse: {
+        ...result.data,
+        observedDurationSeconds: outDuration,
+        sourceDurationSeconds: sourceDuration,
+      },
+    });
+  } catch (err) {
+    const refused = isRefusal(err);
+    console.error(`\nTEST kling: FAIL${refused ? " — moderation refusal" : ""}`);
+    if (refused) {
+      console.error("");
+      console.error("  Kling refuses the same likeness Seedance did. That");
+      console.error("  points at an industry-wide policy rather than one");
+      console.error("  vendor's, and stylization moves up the list.");
+      console.error("");
+    }
+    console.error(describeFalError(err));
+    console.error(`  cost: ${reportedCost()}`);
+
+    await writeSidecar(sidecarPath, {
+      test: "kling",
+      timestamp: ts,
+      endpoint,
+      prompt,
+      promptFile: CONFIG.editPromptFile,
+      inputs: { references: klingReferenceList, source: sourcePath },
+      parameters: input,
+      result: refused ? "FAIL_REFUSED" : "FAIL",
+      requestId: requestIdOf(err),
+      httpStatus: statusOf(err),
+      billableUnits: [...billableUnits],
+      artifact: null,
+      vendorResponse: bodyOf(err),
+    });
+
+    process.exit(1);
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
   const tests = parseTests();
@@ -1377,14 +1980,21 @@ async function main(): Promise<void> {
   let producedSheet: string | null = null;
 
   for (const test of plan.tests) {
-    if (test === "sheet") {
-      producedSheet = await runSheet(plan);
+    if (isSheetTest(test)) {
+      producedSheet = await runSheet(plan, test);
     } else if (test === "video") {
-      const sheet = plan.sheetPaths[0] ?? producedSheet;
+      /**
+       * A sheet generated in THIS run wins over SHEET_PATHS. Running
+       * `sheet-seedream,video` should test the sheet you just made, not the
+       * stale one named at the top of the file.
+       */
+      const sheet = producedSheet ?? plan.sheetPaths[0];
       if (sheet === null || sheet === undefined) {
         die("Internal: video test reached with no sheet resolved.");
       }
       await runVideoCall("video", [sheet], plan);
+    } else if (isKlingTest(test)) {
+      await runKlingCall(plan);
     } else if (test === "raw") {
       const photo = plan.photoPaths[0];
       if (photo === undefined) {
