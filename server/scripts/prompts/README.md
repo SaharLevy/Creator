@@ -6,11 +6,48 @@ whitespace. There is no comment syntax, so every line goes to the model.
 
 | File | Used by |
 | ----------------- | -------------------------------------------- |
-| `sheet.txt` | the `sheet` test |
-| `sheetV2.txt` | the `sheet` test — standardised outfit, panels on a top row |
+| `sheet.txt` | the `sheet` test — the original Seedance-era sheet |
+| `sheetV2.txt` | the `sheet` test — standardised outfit, expression row on top |
+| `sheet-wan.txt` | the `sheet` test — **the Wan layout**: four panels in a row, no labels, cut apart by `sheet-split` |
 | `edit-cockpit.txt` | the `video` and `raw` tests — written against `source.mp4` |
 | `edit-target.txt` | the `video` test on a TWO-person clip, one reference |
 | `edit-pair.txt` | the `pair` and `swap` tests — two people, two references |
+| `edit-cockpit-wan.txt` | the `wan` test — an edit of Video 1 in Wan's citation form |
+| `generate-cockpit-wan.txt` | the `wan-ref` test — a **generation**, not an edit: no Video 1 exists, so it describes the scene |
+
+Prompts produced by the studio pipeline live beside their idea in
+`studio/ideas/<slug>/` instead. Point CONFIG at them with a root-relative
+path — `editPromptFile: "studio/ideas/honey-floor/edit.txt"` — anything with
+a `/` in it resolves from the repo root.
+
+## Wan cites references differently
+
+Seedance and Kling take `@Image1` / `@Video1` / `@Element1`. Wan takes plain
+positional names — `Image 1`, `Video 1` — with no `@`. That is what fal's own
+Wan guide uses; some third-party guides show `@Image1`, so if positional
+citing ever misfires, that is the one variant worth trying. Wan also has no
+negative-prompt field — exclusions go in the prompt body as plain sentences.
+That is why the Wan prompts are separate files rather than the same text
+pointed at a different endpoint. Everything below about wording still applies
+to them.
+
+## The Wan preamble
+
+Wan's references are the four `sheet-split` panels, and Wan's guides are
+explicit that a reference has to be **scoped** — say what each image defines
+and what it should ignore, or the model will guess. Every Wan edit prompt
+therefore opens with this, before anything about the scene:
+
+```
+Image 1 is the man's face. Image 2, Image 3 and Image 4 are the same man
+from the front, the left side and the back. Use them only for his face,
+hair, skin and build. Ignore their clothing, pose, background and framing.
+```
+
+The sheet's standardised black t-shirt and white background are a property
+of the sheet format, and this is the one place that neutralises them. It is
+written once here, not re-authored per template. When the pipeline's
+`wan-prompter` writes an `edit.txt`, this is its first paragraph.
 
 ## How to word one
 

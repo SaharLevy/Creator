@@ -8,8 +8,12 @@ README — including the `out/` folder the script writes to.
 | Test | Files | Also needs |
 | ----- | -------------------------------- | ----------------- |
 | `sheet` | the photos in `CONFIG.photos` | just the fal key |
+| `sheet-split` | a sheet — `SHEET_PATHS[0]` or `sheet` earlier in the list | `ffmpeg` on PATH; no key, no cost |
 | `video` | `source.mp4` + a sheet | `ffprobe` on PATH |
 | `raw` | `CONFIG.photos[0]` + `source.mp4` | `ffprobe` on PATH |
+| `kling` | `CONFIG.kling.elementFrontal` + `elementReferences` + `source720.mp4` | `ffprobe` on PATH |
+| `wan` | `CONFIG.wan.references` + `CONFIG.wan.source` (`source720.mp4`) | `ffprobe` on PATH |
+| `wan-ref` | `CONFIG.wan.references` only — no source clip | `ffprobe` on PATH (to measure the output) |
 
 Run from the **repo root** — that is where the workspace is defined.
 
@@ -33,7 +37,21 @@ script never sees it.
 | `source.mp4` | A short source clip, the kind a template is authored from. |
 
 Add `photo2.jpg`, `photo3.jpg` and so on if you want to feed several photos
-into one sheet, then list them in `CONFIG.photos`. gpt-image-2 takes up to 16.
+into one sheet, then list them in `CONFIG.photos`. gpt-image-2.5 takes up to 16.
+
+## Wan references
+
+Wan reads separate images better than one grid, so the Wan sheet
+(`prompts/sheet-wan.txt`) is four panels in a row — face, front, left side,
+back — and `sheet-split` cuts it into four PNGs in `out/`:
+
+```
+npm run spike:fal -w server -- sheet,sheet-split
+```
+
+List the four files in `CONFIG.wan.references` in that order; the prompt
+preamble cites them as Image 1..4. Once a set works, keep using the exact
+same files — a regenerated "same" sheet is a slightly different person.
 
 `source.mp4` must be **1.8–30.2 seconds**, MP4 or MOV, H.264 or H.265, under
 200 MB. Outside that window Seedance returns a 422. Preflight checks it and

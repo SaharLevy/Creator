@@ -81,10 +81,25 @@ type SpikeConfig = {
     elementFrontal: string | null;
     elementReferences: readonly string[];
   };
+  wan: {
+    source: string;
+    references: readonly string[];
+    tier: "standard" | "prime";
+    resolution: "480p" | "720p" | "1080p";
+    duration: "match-source" | number | null;
+    referenceOnlyDuration: number | null;
+    aspectRatio: "adaptive" | "16:9" | "4:3" | "1:1" | "3:4" | "9:16";
+    audio: boolean;
+    promptExpansion: boolean;
+    thinking: boolean;
+    seed: number | null;
+    editPromptFile: string;
+    referencePromptFile: string;
+  };
 };
 
 const CONFIG: SpikeConfig = {
-  /** Fixture filenames, relative to fixtures/. gpt-image-2 accepts up to 16. */
+  /** Fixture filenames, relative to fixtures/. gpt-image-2.5 accepts up to 16. */
   photos: [
     /*"chatGPT-Noam1.png", "chatGPT-Noam2.jpeg", "chatGPT-Noam3.jpeg"*/ "sahar1.JPG",
     "sahar2.JPG",
@@ -107,8 +122,16 @@ const CONFIG: SpikeConfig = {
    * escaping, newlines wherever you want them. One file per variant: copy
    * sheet.txt to sheet-grid.txt, edit it, and point this at the new name.
    * The sidecar records both the filename and the exact text that was sent.
+   *
+   * A name containing `/` is resolved from the repo ROOT instead, so a prompt
+   * can live beside the idea that produced it: "studio/ideas/x/edit.txt".
+   *
+   * sheet-wan.txt is the Wan layout — four panels in a row (face, front, left
+   * side, back), no labels, no expression row — made to be cut apart by
+   * `sheet-split` and sent as Image 1..4. sheetV2.txt is the Seedance-era
+   * sheet, kept for comparison.
    */
-  sheetPromptFile: "sheetV2.txt",
+  sheetPromptFile: "sheet-wan.txt",
 
   /**
    * Must stay phrased as an EDIT of @Video1. Worded as a generation the same
@@ -121,7 +144,11 @@ const CONFIG: SpikeConfig = {
   editPromptFile: "edit-cockpit-element.txt",
 
   image: {
-    /** auto | low | medium | high */
+    /**
+     * auto | low | medium | high | xhigh | max. The last two are new in
+     * gpt-image-2.5. At 3840x2160: high $0.10, xhigh $0.18, max $0.40 —
+     * 2.5 `max` costs less than gpt-image-2 `high` did.
+     */
     quality: "high",
     /** jpeg | png | webp */
     outputFormat: "png",
@@ -135,17 +162,21 @@ const CONFIG: SpikeConfig = {
      * different aspect ratio AND only 0.66 MP. A composite sheet starved of
      * pixels is the single biggest thing that makes it look bad.
      *
-     * 1744x2336 is 4.07 MP, the size the ChatGPT web UI produced.
+     * 3840x2160 for the Wan sheet: four panels in a row means each panel is
+     * 960x2160, and the face panel is the only full-resolution face the video
+     * model will ever see. It is the largest size gpt-image-2.5 sells, and it
+     * is 8.29 MP — too big for Seedream, so `sheet-seedream` needs it
+     * lowered (2048x1152 fits both the 4:1 row and Seedream's cap).
      *
      * Constraints, checked in preflight before any paid call:
      *   both edges a multiple of 16
-     *   longest edge under 3840
+     *   longest edge at most 3840
      *   aspect ratio at most 3:1
      *   total pixels between 655,360 and 8,294,400
      *
      * Cost scales with resolution AND quality — this is not free to raise.
      */
-    imageSize: { width: 1808, height: 2256 },
+    imageSize: { width: 3840, height: 2160 },
     /** auto | transparent | opaque */
     background: "auto",
   },
@@ -235,21 +266,127 @@ const CONFIG: SpikeConfig = {
     elementFrontal: "sahar1.JPG",
     elementReferences: ["sahar2.JPG", "sahar3.JPG"],
   },
+
+  wan: {
+    /**
+     * Only the `wan` test sends a source. Wan's limits on it are loose: up to
+     * 5 clips totalling 15s, each at 16fps or better, and no documented pixel
+     * bound. source720.mp4 rather than source.mp4 all the same — it is the
+     * file the Kling run used, so a 720p reference feeding a 720p output is
+     * the comparison that stays fair.
+     */
+    source: "source720.mp4",
+
+    /**
+     * Sent as `reference_image_urls`, cited in the prompt as Image 1..N in
+     * THIS order. Up to 10.
+     *
+     * Two conditions, run separately and compared:
+     *
+     *   raw photos      the moderation answer — does Wan refuse a real face?
+     *   split panels    the consistency answer — the four crops `sheet-split`
+     *                   writes to out/, in the order the preamble expects:
+     *                   face, front, side, back.
+     *
+     *   references: [
+     *     "out/20260913-120000-sheet-face.png",
+     *     "out/20260913-120000-sheet-front.png",
+     *     "out/20260913-120000-sheet-side.png",
+     *     "out/20260913-120000-sheet-back.png",
+     *   ],
+     *
+     * Wan's guides agree on what a reference should be: a plain background, a
+     * clean silhouette, and 3-5 views for a character that turns. Whichever
+     * set works, keep the exact same files for every later call — swapping in
+     * a "same but slightly different" reference shifts the identity.
+     */
+    references: ["sahar1.JPG", "sahar2.JPG", "sahar3.JPG"],
+
+    /**
+     * Same schema at two prices. Standard $0.05 / $0.10 / $0.20 per second
+     * at 480p / 720p / 1080p; Prime $0.068 / $0.14 / $0.28. Quality, not
+     * policy — nothing suggests they moderate differently.
+     */
+    tier: "prime",
+
+    /** 480p | 720p | 1080p. The vendor default is 1080p; that is $0.28/s. */
+    resolution: "720p",
+
+    /**
+     * For the `wan` test. "match-source" is OUR word again: the probed length
+     * of CONFIG.wan.source, rounded to a whole second. An integer 2-30 is
+     * passed through. `null` is the vendor's "smart duration" — the model
+     * picks a length from the prompt and references, which is precisely the
+     * thing that makes every overlay timing downstream wrong, so it is here
+     * for experiments only.
+     */
+    duration: "match-source",
+
+    /**
+     * For the `wan-ref` test, which has no source to match. Integer 2-30, or
+     * null for smart duration. 6 keeps it comparable with the edit runs.
+     */
+    referenceOnlyDuration: 6,
+
+    /**
+     * `adaptive` lets the model pick. With a reference video that follows the
+     * clip; with images only it is a guess, so set 9:16 explicitly if the
+     * `wan-ref` output comes back landscape.
+     */
+    aspectRatio: "adaptive",
+
+    /** Vendor default is true. FFmpeg lays licensed audio later. */
+    audio: false,
+
+    /**
+     * The vendor rewrites the prompt before generation and says turning that
+     * off "is likely to degrade generation quality". The risk is the opposite
+     * of Seedance's: a rewrite could drop the "Edit Video 1" phrasing that
+     * puts the model in editing mode. The response carries `actual_prompt`,
+     * the rewritten text, and the sidecar records it — read that before
+     * blaming the model. Flip to false for the control run.
+     */
+    promptExpansion: true,
+
+    /** "Enhanced reasoning before generation." Off — slower, and one more variable. */
+    thinking: false,
+
+    /** Same seed as the Seedance and Kling runs. 0..2147483647 or null. */
+    seed: 20260910,
+
+    /**
+     * Wan cites references positionally as "Image 1" and "Video 1" — no `@`.
+     * The Seedance and Kling prompts do not port unchanged, so Wan gets its
+     * own files.
+     */
+    editPromptFile: "edit-cockpit-wan.txt",
+
+    /** The images-only variant. No Video 1 exists, so it describes the scene. */
+    referencePromptFile: "generate-cockpit-wan.txt",
+  },
 };
 
 // ===========================================================================
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(HERE, "..", "..");
 const FIXTURES = resolve(HERE, "fixtures");
 const OUT = resolve(FIXTURES, "out");
 const PROMPTS = resolve(HERE, "prompts");
 
 /**
- * Verified against fal's OpenAPI on 2026-09-04. Neither carries a `fal-ai/`
- * prefix — `fal-ai/gpt-image-2/edit-image` and
- * `fal-ai/bytedance/seedance-2.5/reference-to-video` both 404.
+ * gpt-image-2.5 replaced gpt-image-2 on 2026-09-13: same edit endpoint shape,
+ * same 16-image input cap, half the latency, two extra quality tiers, and
+ * cheaper at every size — `high` at 3840x2160 is $0.10 against $0.41. Flare
+ * and Sunburst cost the same; Flare is the fast default, Sunburst trades time
+ * for detail. The gpt-image-2 route stays here so an old sidecar's endpoint
+ * still means something.
+ *
+ * Neither carries a `fal-ai/` prefix — `fal-ai/gpt-image-2/edit-image` and
+ * `fal-ai/bytedance/seedance-2.5/reference-to-video` both 404 (2026-09-04).
  */
-const IMAGE_ENDPOINT = "openai/gpt-image-2/edit";
+const IMAGE_ENDPOINT = "openai/gpt-image-2.5/flare/edit";
+const IMAGE_ENDPOINT_GPT_IMAGE_2 = "openai/gpt-image-2/edit";
 const VIDEO_ENDPOINT = "bytedance/seedance-2.5/reference-to-video";
 
 /**
@@ -299,6 +436,41 @@ const KLING_SOURCE_MAX_SECONDS = 15;
 const KLING_EDGE_MIN = 720;
 const KLING_EDGE_MAX = 3840;
 
+/**
+ * Alibaba's model, the third family in the bake-off. Kling accepted the
+ * likeness Seedance refused; this asks whether a newer model does the same
+ * and does it better.
+ *
+ * There is NO Wan 3 edit endpoint — `alibaba/wan-3.0/edit-video` and
+ * `/video-to-video` both 404 (checked 2026-09-11). The only Wan 3 route that
+ * takes a video is `reference-to-video`, which conditions a generation on
+ * references: the same situation as Seedance, where "edit" is something the
+ * prompt says rather than something the endpoint does. So both Wan tests hit
+ * this one endpoint, and the only difference between them is whether a
+ * reference video is attached.
+ *
+ * The `prime` tier has an identical schema at 1.4x the price.
+ */
+const WAN_ENDPOINTS = {
+  standard: "alibaba/wan-3.0/reference-to-video",
+  prime: "alibaba/wan-3.0-prime/reference-to-video",
+} as const;
+
+/** $/second by tier and resolution, from fal's Wan 3 page on 2026-09-11. */
+const WAN_PRICE_PER_SECOND = {
+  standard: { "480p": 0.05, "720p": 0.1, "1080p": 0.2 },
+  prime: { "480p": 0.068, "720p": 0.14, "1080p": 0.28 },
+} as const;
+
+/** From the endpoint's OpenAPI schema. No pixel bound is documented. */
+const WAN_REF_IMAGES_MAX = 10;
+const WAN_REF_VIDEO_SECONDS_MAX = 15;
+const WAN_REF_VIDEO_FPS_MIN = 16;
+
+/** `duration` is an integer here, not Seedance's string enum. */
+const WAN_DURATION_MIN = 2;
+const WAN_DURATION_MAX = 30;
+
 /** Seedance rejects reference videos outside this window with a 422. */
 const SOURCE_MIN_SECONDS = 1.8;
 const SOURCE_MAX_SECONDS = 30.2;
@@ -311,9 +483,10 @@ const DURATION_MAX = 30;
 const IMAGE_COUNT_MAX = 30;
 
 /**
- * gpt-image-2's real size limits. Not in fal's JSON schema — that only carries
- * a generic 1..14142 bound per side, which the model itself does not honour.
- * Checked locally so a bad size fails for free instead of as a paid 422.
+ * gpt-image-2.5's real size limits. Not in fal's JSON schema — that only
+ * carries a generic 1..14142 bound per side, which the model itself does not
+ * honour. Checked locally so a bad size fails for free instead of as a paid
+ * 422. 3840 is inclusive: it is the size fal's own price table lists.
  */
 const IMAGE_EDGE_MULTIPLE = 16;
 const IMAGE_EDGE_MAX = 3840;
@@ -340,17 +513,37 @@ const SEEDREAM_ASPECT_MAX = 16;
 const TESTS = [
   "sheet",
   "sheet-seedream",
+  "sheet-split",
   "video",
   "raw",
   "pair",
   "swap",
   "kling",
+  "wan",
+  "wan-ref",
 ] as const;
 type Test = (typeof TESTS)[number];
 
 /** The tests that call an image model rather than the video endpoint. */
 const SHEET_TESTS = ["sheet", "sheet-seedream"] as const;
 type SheetTest = (typeof SHEET_TESTS)[number];
+
+/**
+ * `sheet-split` is local and free: ffmpeg cuts a sheet-wan.txt sheet into its
+ * four panels. Wan reads separate images better than one grid — a face that
+ * is an eighth of a composite is a face the model downsamples to nothing —
+ * and one image call keeps the identity consistent across the views in a way
+ * four separate calls would not.
+ *
+ * The panel order is the citation order the Wan preamble relies on.
+ */
+const SHEET_PANELS = ["face", "front", "side", "back"] as const;
+
+/**
+ * Fraction of a panel trimmed from every edge so the black border lines
+ * (and any sliver of the neighbouring panel) stay out of the reference.
+ */
+const SHEET_SPLIT_INSET = 0.02;
 
 const VIDEO_TESTS = ["video", "raw", "pair", "swap"] as const;
 type VideoTest = (typeof VIDEO_TESTS)[number];
@@ -363,6 +556,19 @@ type VideoTest = (typeof VIDEO_TESTS)[number];
  */
 function isKlingTest(test: Test): test is "kling" {
   return test === "kling";
+}
+
+/**
+ * Two tests, one endpoint, one variable: `wan` attaches the source clip as
+ * Video 1, `wan-ref` sends the same references with no clip at all. Kept
+ * apart from the Seedance and Kling calls for the same reason those are kept
+ * apart from each other.
+ */
+const WAN_TESTS = ["wan", "wan-ref"] as const;
+type WanTest = (typeof WAN_TESTS)[number];
+
+function isWanTest(test: Test): test is WanTest {
+  return (WAN_TESTS as readonly string[]).includes(test);
 }
 
 function isSheetTest(test: Test): test is SheetTest {
@@ -596,15 +802,62 @@ function probeDimensions(path: string): { width: number; height: number } {
 }
 
 /**
- * Reads a prompt from scripts/prompts/. Plain text so prompts can be edited
- * without fighting quoting or JSON escaping.
+ * Wan requires each reference clip to be 16fps or better. ffprobe reports the
+ * rate as a fraction ("30000/1001"), so it is divided out here.
+ */
+function probeFps(path: string): number {
+  const out = execFileSync(
+    "ffprobe",
+    [
+      "-v",
+      "error",
+      "-select_streams",
+      "v:0",
+      "-show_entries",
+      "stream=r_frame_rate",
+      "-of",
+      "default=noprint_wrappers=1:nokey=1",
+      path,
+    ],
+    { encoding: "utf8" },
+  );
+  const [num, den] = out.trim().split("/").map(Number);
+  if (
+    num === undefined ||
+    !Number.isFinite(num) ||
+    (den !== undefined && (!Number.isFinite(den) || den === 0))
+  ) {
+    die(`ffprobe could not read a frame rate from ${path}.`);
+  }
+  return den === undefined ? num : num / den;
+}
+
+/**
+ * A bare filename lives in scripts/prompts/. A name with a `/` in it is a
+ * path from the repo root — that is how the studio pipeline's prompts
+ * (studio/ideas/<slug>/edit.txt) get sent without being copied here first.
+ */
+function promptPath(filename: string): string {
+  return filename.includes("/")
+    ? resolve(REPO_ROOT, filename)
+    : resolve(PROMPTS, filename);
+}
+
+/** How a prompt file is named in console output. */
+function promptLabel(filename: string): string {
+  return filename.includes("/") ? filename : `prompts/${filename}`;
+}
+
+/**
+ * Reads a prompt file. Plain text so prompts can be edited without fighting
+ * quoting or JSON escaping.
  *
  * Trailing whitespace is trimmed; everything else, including internal blank
  * lines, is sent exactly as written. There is no comment syntax — every line
  * in the file goes to the model.
  */
 async function loadPrompt(filename: string, forTest: string): Promise<string> {
-  const path = resolve(PROMPTS, filename);
+  const path = promptPath(filename);
   if (!(await exists(path))) {
     let available: string[] = [];
     try {
@@ -617,14 +870,15 @@ async function loadPrompt(filename: string, forTest: string): Promise<string> {
       [
         `Prompt file not found: ${filename}`,
         "",
-        `Looked in: ${PROMPTS}`,
+        `Looked for: ${path}`,
         "",
         available.length > 0
-          ? `Prompts in that folder: ${available.join(", ")}`
-          : "That folder has no .txt files in it.",
+          ? `Prompts in scripts/prompts/: ${available.join(", ")}`
+          : "scripts/prompts/ has no .txt files in it.",
         "",
         `The ${forTest} test reads its prompt from there. Either create the`,
-        "file, or point CONFIG at one that exists.",
+        "file, or point CONFIG at one that exists. A name containing `/` is",
+        "resolved from the repo root instead.",
       ].join("\n"),
     );
   }
@@ -662,8 +916,8 @@ function checkImageSize(size: SpikeConfig["image"]["imageSize"]): string {
       `both edges must be multiples of ${IMAGE_EDGE_MULTIPLE} — ${width}x${height} is not`,
     );
   }
-  if (width >= IMAGE_EDGE_MAX || height >= IMAGE_EDGE_MAX) {
-    problems.push(`the longest edge must be under ${IMAGE_EDGE_MAX}px`);
+  if (width > IMAGE_EDGE_MAX || height > IMAGE_EDGE_MAX) {
+    problems.push(`the longest edge must be at most ${IMAGE_EDGE_MAX}px`);
   }
   if (aspect > IMAGE_ASPECT_MAX) {
     problems.push(
@@ -684,7 +938,7 @@ function checkImageSize(size: SpikeConfig["image"]["imageSize"]): string {
   if (problems.length > 0) {
     die(
       [
-        `CONFIG.image.imageSize is ${width}x${height}, which gpt-image-2 will reject:`,
+        `CONFIG.image.imageSize is ${width}x${height}, which gpt-image-2.5 will reject:`,
         "",
         ...problems.map((p) => `    ${p}`),
         "",
@@ -813,9 +1067,20 @@ function usage(): never {
       "--test=sheet as one of its own config flags and the script never",
       "sees it.",
       "",
-      "  sheet   photos -> openai/gpt-image-2/edit",
+      `  sheet   photos -> ${IMAGE_ENDPOINT}`,
       "          Needs: VENDOR_API_KEY and the photos named in CONFIG.photos",
-      "          No ffmpeg, no source clip. Cheapest test.",
+      "          No ffmpeg, no source clip. Cheapest test. With sheet-wan.txt",
+      "          the result is four panels in a row (face, front, side, back)",
+      `          meant for sheet-split. Older sidecars say ${IMAGE_ENDPOINT_GPT_IMAGE_2};`,
+      "          2.5 replaced it — same inputs, cheaper, sharper.",
+      "",
+      "  sheet-split",
+      "          A sheet -> four PNGs in out/, one per panel. Local, free.",
+      "          Needs: ffmpeg, and a sheet — SHEET_PATHS[0] or `sheet`",
+      "                 earlier in the same list.",
+      "          Wan reads separate references better than one grid. List the",
+      "          four files in CONFIG.wan.references in the printed order;",
+      "          the prompt preamble cites them as Image 1..4.",
       "",
       "  sheet-seedream",
       "          The same photos and prompt -> bytedance/seedream/v5/pro/edit",
@@ -845,6 +1110,22 @@ function usage(): never {
       "          sources. This asks whether that is ByteDance's policy or the",
       "          whole industry's. $0.126/s, so about $0.76 on a 6s clip —",
       "          and $0 if it refuses.",
+      "",
+      "  wan     CONFIG.wan.references + CONFIG.wan.source -> Wan 3.0 reference-to-video",
+      "          Needs: VENDOR_API_KEY, the references, the source clip,",
+      "                 ffprobe",
+      "          Wan 3 has no edit endpoint. This is the same experiment as",
+      "          `video` and `kling` — the clip goes in as Video 1 and the",
+      "          prompt says to edit it. Prime 720p is $0.14/s, about $0.84",
+      "          on a 6s clip. Run it twice: raw photos (moderation), then",
+      "          the sheet-split panels (consistency), and compare.",
+      "",
+      "  wan-ref The same references and NO source -> the same endpoint",
+      "          Needs: VENDOR_API_KEY, the reference photos",
+      "          Photos and a prompt, and the model builds the clip around the",
+      "          person. Answers likeness and moderation on their own, with",
+      "          the edit question taken out. Same price per second;",
+      "          CONFIG.wan.referenceOnlyDuration sets the length.",
       "",
       "  pair    TWO+ sheets + a two-person source -> the video endpoint",
       "          Needs: SHEET_PATHS with at least two entries, and a source",
@@ -921,6 +1202,11 @@ type Plan = {
   klingSourceDuration: number | null;
   klingFrontalPath: string | null;
   klingReferencePaths: string[];
+  wanSourcePath: string | null;
+  wanSourceDuration: number | null;
+  wanReferencePaths: string[];
+  wanEditPrompt: string | null;
+  wanReferencePrompt: string | null;
 };
 
 async function preflight(tests: Test[]): Promise<Plan> {
@@ -945,6 +1231,8 @@ async function preflight(tests: Test[]): Promise<Plan> {
   const needsSource = tests.some(isVideoTest);
   const needsPair = tests.includes("pair") || tests.includes("swap");
   const needsKling = tests.some(isKlingTest);
+  const needsWan = tests.some(isWanTest);
+  const needsWanSource = tests.includes("wan");
 
   /**
    * Each image model has its own bounds, so the size is checked against the
@@ -964,6 +1252,12 @@ async function preflight(tests: Test[]): Promise<Plan> {
     needsSource || needsKling
       ? await loadPrompt(CONFIG.editPromptFile, "video/raw/kling")
       : null;
+  const wanEditPrompt = needsWanSource
+    ? await loadPrompt(CONFIG.wan.editPromptFile, "wan")
+    : null;
+  const wanReferencePrompt = tests.includes("wan-ref")
+    ? await loadPrompt(CONFIG.wan.referencePromptFile, "wan-ref")
+    : null;
 
   let photoPaths: string[] = [];
   if (needsPhotos) {
@@ -1047,8 +1341,10 @@ async function preflight(tests: Test[]): Promise<Plan> {
     }
   } else if (
     tests.includes("video") ||
+    tests.includes("sheet-split") ||
     (needsKling && CONFIG.kling.elementFrontal === null)
   ) {
+    const consumer = tests.includes("video") ? "video" : "sheet-split";
     const first = SHEET_PATHS[0];
     if (first !== undefined) {
       const path = resolve(FIXTURES, first);
@@ -1077,22 +1373,40 @@ async function preflight(tests: Test[]): Promise<Plan> {
           "",
           "or generate a fresh one in the same run:",
           "",
-          "    npm run spike:fal -w server -- sheet,video",
+          `    npm run spike:fal -w server -- sheet,${consumer}`,
           "",
           "Not falling back to an implicit image call — that would spend money",
           "you did not ask to spend.",
         ].join("\n"),
       );
-    } else if (tests.indexOf("sheet") > tests.indexOf("video")) {
+    } else if (
+      Math.max(tests.indexOf("sheet"), tests.indexOf("sheet-seedream")) >
+      tests.indexOf(consumer)
+    ) {
       die(
-        "`video` is listed before `sheet`, so there is no sheet to use yet.\nReorder to `sheet,video`.",
+        `\`${consumer}\` is listed before the sheet test, so there is no sheet to use yet.\nReorder to \`sheet,${consumer}\`.`,
+      );
+    }
+  }
+
+  if (tests.includes("sheet-split")) {
+    try {
+      execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
+    } catch {
+      die(
+        [
+          "ffmpeg not found on PATH.",
+          "",
+          "`sheet-split` cuts the sheet into panels with ffmpeg's crop filter.",
+          "Install it (winget install Gyan.FFmpeg) and open a new terminal.",
+        ].join("\n"),
       );
     }
   }
 
   let sourcePath: string | null = null;
   let sourceDuration: number | null = null;
-  if (needsSource || needsKling) {
+  if (needsSource || needsKling || needsWan) {
     try {
       execFileSync("ffprobe", ["-version"], { stdio: "ignore" });
     } catch {
@@ -1239,6 +1553,100 @@ async function preflight(tests: Test[]): Promise<Plan> {
     }
   }
 
+  let wanSourcePath: string | null = null;
+  let wanSourceDuration: number | null = null;
+  let wanReferencePaths: string[] = [];
+  if (needsWan) {
+    if (CONFIG.wan.references.length === 0) {
+      die("CONFIG.wan.references is empty. Name at least one file in fixtures/.");
+    }
+    if (CONFIG.wan.references.length > WAN_REF_IMAGES_MAX) {
+      die(
+        `CONFIG.wan.references has ${CONFIG.wan.references.length} entries. Wan accepts at most ${WAN_REF_IMAGES_MAX} reference images.`,
+      );
+    }
+
+    wanReferencePaths = CONFIG.wan.references.map((p) => resolve(FIXTURES, p));
+    const missing: string[] = [];
+    for (const p of wanReferencePaths) {
+      if (!(await exists(p))) missing.push(basename(p));
+    }
+    if (missing.length > 0) {
+      die(
+        [
+          `Missing Wan reference image(s): ${missing.join(", ")}`,
+          "",
+          `Put them in: ${FIXTURES}`,
+          "",
+          "These go in as Image 1..N, in CONFIG.wan.references order. Real",
+          "photos or a generated sheet from out/ — the prompt cites them by",
+          "number either way.",
+        ].join("\n"),
+      );
+    }
+
+    /**
+     * Both duration fields are checked up front, whichever test runs — a
+     * typo in the one that is not in use today is a 422 on the day it is.
+     */
+    for (const [name, value] of [
+      ["duration", CONFIG.wan.duration],
+      ["referenceOnlyDuration", CONFIG.wan.referenceOnlyDuration],
+    ] as const) {
+      if (value === null || value === "match-source") continue;
+      if (
+        !Number.isInteger(value) ||
+        value < WAN_DURATION_MIN ||
+        value > WAN_DURATION_MAX
+      ) {
+        die(
+          `CONFIG.wan.${name} is ${String(value)}. Wan takes an integer ${WAN_DURATION_MIN}-${WAN_DURATION_MAX}, or null for smart duration.`,
+        );
+      }
+    }
+  }
+
+  if (needsWanSource) {
+    wanSourcePath = resolve(FIXTURES, CONFIG.wan.source);
+    if (!(await exists(wanSourcePath))) {
+      die(
+        [
+          `Missing Wan source clip: ${CONFIG.wan.source}`,
+          "",
+          `Put it in: ${FIXTURES}`,
+          "",
+          "The Kling test's source720.mp4 works here too — see the ffmpeg",
+          "command in CONFIG.kling.source to make one from source.mp4.",
+        ].join("\n"),
+      );
+    }
+
+    wanSourceDuration = probeDuration(wanSourcePath);
+    if (wanSourceDuration > WAN_REF_VIDEO_SECONDS_MAX) {
+      die(
+        [
+          `${CONFIG.wan.source} is ${wanSourceDuration.toFixed(2)}s.`,
+          "",
+          `Wan's reference clips may total at most ${WAN_REF_VIDEO_SECONDS_MAX}s. Trim it:`,
+          "",
+          `    ffmpeg -i long.mp4 -t 6 -c copy server/scripts/fixtures/${CONFIG.wan.source}`,
+        ].join("\n"),
+      );
+    }
+
+    const fps = probeFps(wanSourcePath);
+    if (fps < WAN_REF_VIDEO_FPS_MIN) {
+      die(
+        [
+          `${CONFIG.wan.source} is ${fps.toFixed(2)} fps.`,
+          "",
+          `Wan requires each reference clip to be at least ${WAN_REF_VIDEO_FPS_MIN} fps.`,
+          "Re-encode it rather than paying for the rejection.",
+        ].join("\n"),
+      );
+    }
+  }
+
   await mkdir(OUT, { recursive: true });
   fal.config({ credentials: key, fetch: capturingFetch });
 
@@ -1262,14 +1670,31 @@ async function preflight(tests: Test[]): Promise<Plan> {
       `  kling src: ${CONFIG.kling.source}, ${klingSourceDuration.toFixed(2)}s`,
     );
   }
+  if (needsWan) {
+    const rate = WAN_PRICE_PER_SECOND[CONFIG.wan.tier][CONFIG.wan.resolution];
+    console.log(
+      `  wan:       ${CONFIG.wan.tier} ${CONFIG.wan.resolution}, $${rate}/s, refs: ${CONFIG.wan.references.join(", ")}`,
+    );
+    if (wanSourceDuration !== null) {
+      console.log(
+        `  wan src:   ${CONFIG.wan.source}, ${wanSourceDuration.toFixed(2)}s`,
+      );
+    }
+  }
   if (sheetPrompt !== null) {
-    console.log(`  prompt:    prompts/${CONFIG.sheetPromptFile}`);
+    console.log(`  prompt:    ${promptLabel(CONFIG.sheetPromptFile)}`);
   }
   if (imageSizeLabel !== null) {
     console.log(`  size:      ${imageSizeLabel}`);
   }
   if (editPrompt !== null) {
-    console.log(`  prompt:    prompts/${CONFIG.editPromptFile}`);
+    console.log(`  prompt:    ${promptLabel(CONFIG.editPromptFile)}`);
+  }
+  if (wanEditPrompt !== null) {
+    console.log(`  prompt:    ${promptLabel(CONFIG.wan.editPromptFile)}`);
+  }
+  if (wanReferencePrompt !== null) {
+    console.log(`  prompt:    ${promptLabel(CONFIG.wan.referencePromptFile)}`);
   }
 
   return {
@@ -1284,6 +1709,11 @@ async function preflight(tests: Test[]): Promise<Plan> {
     klingSourceDuration,
     klingFrontalPath,
     klingReferencePaths,
+    wanSourcePath,
+    wanSourceDuration,
+    wanReferencePaths,
+    wanEditPrompt,
+    wanReferencePrompt,
   };
 }
 
@@ -1320,7 +1750,7 @@ async function runSheet(plan: Plan, test: SheetTest): Promise<string> {
   console.log(`TEST: ${test} — character sheet from real photo(s)`);
   console.log(`  endpoint: ${endpoint}`);
   console.log(`  photos:   ${CONFIG.photos.length}`);
-  console.log(`  prompt:   prompts/${CONFIG.sheetPromptFile}`);
+  console.log(`  prompt:   ${promptLabel(CONFIG.sheetPromptFile)}`);
   if (seedream) {
     console.log("  asking:   will ByteDance's own model build this likeness,");
     console.log("            and will Seedance then accept its output?");
@@ -1442,6 +1872,90 @@ async function runSheet(plan: Plan, test: SheetTest): Promise<string> {
     console.error("\nStopping. Later tests are not attempted.");
     process.exit(1);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Test: sheet-split — local, free
+// ---------------------------------------------------------------------------
+
+/**
+ * Cuts a sheet-wan.txt sheet into its four panels with ffmpeg's crop filter,
+ * inset by SHEET_SPLIT_INSET so the border lines stay out. Writes
+ * `<ts>-sheet-<panel>.png` for each of SHEET_PANELS, plus one sidecar naming
+ * the sheet they came from — the crops are what gets sent to Wan, so they
+ * need the same attribution a paid artifact gets.
+ *
+ * Fixed quarters, not border detection: the prompt asks for four equal
+ * panels and the model has honoured that so far. If a sheet comes back with
+ * uneven panels, look at the crops before sending them — a face with a
+ * border down one side is a worse reference than no face at all.
+ */
+async function runSheetSplit(sheet: string): Promise<string[]> {
+  const ts = stamp();
+  const sidecarPath = resolve(OUT, `${ts}-sheet-split.json`);
+
+  console.log(`\n${"=".repeat(72)}`);
+  console.log("TEST: sheet-split — cut the sheet into Wan references");
+  console.log(`  sheet:    ${basename(sheet)}`);
+  console.log("=".repeat(72));
+
+  const { width, height } = probeDimensions(sheet);
+  const panelWidth = Math.floor(width / SHEET_PANELS.length);
+  const insetX = Math.round(panelWidth * SHEET_SPLIT_INSET);
+  const insetY = Math.round(height * SHEET_SPLIT_INSET);
+  const cropWidth = panelWidth - 2 * insetX;
+  const cropHeight = height - 2 * insetY;
+
+  const artifacts: string[] = [];
+  for (const [index, panel] of SHEET_PANELS.entries()) {
+    const artifact = resolve(OUT, `${ts}-sheet-${panel}.png`);
+    const x = index * panelWidth + insetX;
+    execFileSync(
+      "ffmpeg",
+      [
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        sheet,
+        "-vf",
+        `crop=${cropWidth}:${cropHeight}:${x}:${insetY}`,
+        "-frames:v",
+        "1",
+        artifact,
+      ],
+      { stdio: "inherit" },
+    );
+    console.log(`  Image ${index + 1}  ${panel.padEnd(5)}  ${basename(artifact)}`);
+    artifacts.push(artifact);
+  }
+
+  await writeSidecar(sidecarPath, {
+    test: "sheet-split",
+    timestamp: ts,
+    endpoint: "local: ffmpeg crop",
+    prompt: "",
+    promptFile: "",
+    inputs: { sheet },
+    parameters: {
+      sheetSize: `${width}x${height}`,
+      panels: [...SHEET_PANELS],
+      inset: SHEET_SPLIT_INSET,
+      crop: `${cropWidth}x${cropHeight}`,
+    },
+    result: "PASS",
+    requestId: null,
+    httpStatus: null,
+    billableUnits: [],
+    artifact: artifacts.map((a) => basename(a)).join(", "),
+    vendorResponse: null,
+  });
+
+  console.log("\n  Paste these into CONFIG.wan.references in this order, then");
+  console.log("  check each crop — a border down one edge means the model");
+  console.log("  drew the panels unevenly and the sheet needs regenerating.");
+
+  return artifacts;
 }
 
 // ---------------------------------------------------------------------------
@@ -1800,7 +2314,7 @@ async function runKlingCall(plan: Plan): Promise<void> {
     console.log(`  @Image1:   ${basename(reference ?? "")}`);
   }
   console.log(`  @Video1:   ${basename(sourcePath)}`);
-  console.log(`  prompt:    prompts/${CONFIG.editPromptFile}`);
+  console.log(`  prompt:    ${promptLabel(CONFIG.editPromptFile)}`);
   console.log(
     `  price:     $${rate}/s — about $${(rate * sourceDuration).toFixed(2)} if it runs`,
   );
@@ -1972,6 +2486,288 @@ async function runKlingCall(plan: Plan): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Tests: wan and wan-ref — one endpoint, with and without the source clip
+// ---------------------------------------------------------------------------
+
+/**
+ * Wan's input shape, against the two already here:
+ *   reference_image_urls   Image 1..N, up to 10 — the faces
+ *   reference_video_urls   Video 1..N, up to 5 totalling 15s — the source,
+ *                          present for `wan` and absent for `wan-ref`
+ *   duration               an integer, or null for "the model decides"
+ *   actual_prompt          in the RESPONSE: the prompt after the vendor's
+ *                          rewrite. Seedance never showed us this.
+ *
+ * The client has no typed schema for this endpoint, so the input is a loose
+ * record and a misspelt field is a 422 rather than a compile error. The names
+ * above are copied from the OpenAPI document, checked 2026-09-11.
+ */
+async function runWanCall(test: WanTest, plan: Plan): Promise<void> {
+  const ts = stamp();
+  const artifact = resolve(OUT, `${ts}-${test}.mp4`);
+  const sidecarPath = resolve(OUT, `${ts}-${test}.json`);
+
+  const withSource = test === "wan";
+  const sourcePath = plan.wanSourcePath;
+  const sourceDuration = plan.wanSourceDuration;
+  if (withSource && (sourcePath === null || sourceDuration === null)) {
+    die("Internal: wan test reached without a probed source clip.");
+  }
+
+  const prompt = withSource ? plan.wanEditPrompt : plan.wanReferencePrompt;
+  const promptFile = withSource
+    ? CONFIG.wan.editPromptFile
+    : CONFIG.wan.referencePromptFile;
+  if (prompt === null) die(`Internal: ${test} test reached with no prompt.`);
+
+  if (plan.wanReferencePaths.length === 0) {
+    die(`Internal: ${test} test reached with no references resolved.`);
+  }
+
+  const tier = CONFIG.wan.tier;
+  const endpoint = WAN_ENDPOINTS[tier];
+  const rate = WAN_PRICE_PER_SECOND[tier][CONFIG.wan.resolution];
+
+  /**
+   * Resolved before the call so the price estimate and the sidecar agree on
+   * what was asked for. `null` is the vendor's smart duration, and there is
+   * then nothing to estimate against.
+   */
+  let duration: number | null;
+  if (withSource) {
+    duration =
+      CONFIG.wan.duration === "match-source"
+        ? Math.min(
+            WAN_DURATION_MAX,
+            Math.max(WAN_DURATION_MIN, Math.round(sourceDuration as number)),
+          )
+        : CONFIG.wan.duration;
+  } else {
+    duration = CONFIG.wan.referenceOnlyDuration;
+  }
+
+  console.log(`\n${"=".repeat(72)}`);
+  if (withSource) {
+    console.log(`TEST: wan — ${tier} ${CONFIG.wan.resolution}, edit of Video 1`);
+  } else {
+    console.log(
+      `TEST: wan-ref — ${tier} ${CONFIG.wan.resolution}, references only, no source`,
+    );
+  }
+  console.log(`  endpoint:  ${endpoint}`);
+  plan.wanReferencePaths.forEach((p, i) => {
+    console.log(`  Image ${i + 1}:   ${basename(p)}`);
+  });
+  if (withSource) {
+    console.log(`  Video 1:   ${basename(sourcePath as string)}`);
+  }
+  console.log(`  prompt:    ${promptLabel(promptFile)}`);
+  console.log(
+    `  duration:  ${duration === null ? "null (model decides)" : `${duration}s`}`,
+  );
+  console.log(
+    duration === null
+      ? `  price:     $${rate}/s — length unknown until it returns`
+      : `  price:     $${rate}/s — about $${(rate * duration).toFixed(2)} if it runs`,
+  );
+  console.log("=".repeat(72));
+
+  resetCost();
+
+  let input: Record<string, unknown> = {};
+
+  try {
+    const uploadImage = async (path: string): Promise<string> => {
+      const blob = await openAsBlob(path, { type: mimeOf(path) });
+      const url = await fal.storage.upload(blob);
+      console.log(`  uploaded ${basename(path)} -> ${url}`);
+      return url;
+    };
+
+    const referenceUrls: string[] = [];
+    for (const p of plan.wanReferencePaths) {
+      referenceUrls.push(await uploadImage(p));
+    }
+
+    input = {
+      prompt,
+      reference_image_urls: referenceUrls,
+      duration,
+      resolution: CONFIG.wan.resolution,
+      aspect_ratio: CONFIG.wan.aspectRatio,
+      audio: CONFIG.wan.audio,
+      enable_prompt_expansion: CONFIG.wan.promptExpansion,
+      enable_thinking: CONFIG.wan.thinking,
+    };
+    if (CONFIG.wan.seed !== null) input["seed"] = CONFIG.wan.seed;
+
+    if (withSource) {
+      const sourceBlob = await openAsBlob(sourcePath as string, {
+        type: "video/mp4",
+      });
+      const sourceUrl = await fal.storage.upload(sourceBlob);
+      console.log(`  uploaded ${basename(sourcePath as string)} -> ${sourceUrl}`);
+      input["reference_video_urls"] = [sourceUrl];
+    }
+
+    const result = await fal.subscribe(endpoint, {
+      input,
+      logs: true,
+      onQueueUpdate: (update) => {
+        if (update.status === "IN_PROGRESS") {
+          for (const log of update.logs ?? []) {
+            console.log(`  [fal] ${log.message}`);
+          }
+        }
+      },
+    });
+
+    /**
+     * Untyped endpoint, so the response is read defensively. The fields are
+     * those of Wan30Output in the OpenAPI document.
+     */
+    const data = result.data as {
+      video?: { url?: string; duration?: number | null };
+      seed?: number;
+      duration?: number;
+      actual_prompt?: string | null;
+    };
+
+    const inputs = {
+      references: plan.wanReferencePaths,
+      source: withSource ? sourcePath : null,
+    };
+
+    const videoUrl = data.video?.url;
+    if (videoUrl === undefined) {
+      await writeSidecar(sidecarPath, {
+        test,
+        timestamp: ts,
+        endpoint,
+        prompt,
+        promptFile,
+        inputs,
+        parameters: input,
+        result: "FAIL",
+        requestId: result.requestId,
+        httpStatus: 200,
+        billableUnits: [...billableUnits],
+        artifact: null,
+        vendorResponse: result.data,
+      });
+      die(`No video returned. requestId ${result.requestId}`);
+    }
+
+    await download(videoUrl, artifact);
+    const outDuration = probeDuration(artifact);
+
+    console.log(`\nTEST ${test}: ACCEPTED THE LIKENESS`);
+    console.log("");
+    console.log(`  requestId: ${result.requestId}`);
+    console.log(`  seed:      ${data.seed ?? "(not reported)"}`);
+    console.log(`  saved:     ${artifact}`);
+    console.log(`  cost:      ${reportedCost()}`);
+    console.log("");
+    if (withSource) {
+      console.log(
+        `  source duration: ${(sourceDuration as number).toFixed(2)}s`,
+      );
+    }
+    console.log(`  output duration: ${outDuration.toFixed(2)}s`);
+    console.log(
+      `  requested:       ${duration === null ? "null (model decided)" : `${duration}s`}`,
+    );
+
+    if (withSource) {
+      const drift = Math.abs(outDuration - (sourceDuration as number));
+      if (drift > 0.1) {
+        console.log("");
+        console.log(`  NOTE: durations differ by ${drift.toFixed(2)}s.`);
+        console.log(
+          "  In the real pipeline this is a duration_mismatch failure.",
+        );
+      }
+    }
+
+    /**
+     * The one thing this vendor tells us that the others do not. If the
+     * rewrite dropped "Edit Video 1", the model was never in editing mode
+     * and the output is a generation — judge it as one.
+     */
+    console.log("");
+    if (data.actual_prompt === undefined || data.actual_prompt === null) {
+      console.log("  actual_prompt: (not returned)");
+    } else if (data.actual_prompt.trim() === prompt) {
+      console.log("  actual_prompt: identical to what was sent");
+    } else {
+      console.log("  actual_prompt: REWRITTEN by the vendor. What ran:");
+      console.log("");
+      for (const line of data.actual_prompt.split("\n")) {
+        console.log(`    ${line}`);
+      }
+    }
+
+    console.log("");
+    console.log("  Now watch it. Passing moderation is not the same as being");
+    console.log("  usable — check the likeness, the wardrobe and, for `wan`,");
+    console.log("  whether the performance survived.");
+
+    await writeSidecar(sidecarPath, {
+      test,
+      timestamp: ts,
+      endpoint,
+      prompt,
+      promptFile,
+      inputs,
+      parameters: input,
+      result: "ACCEPTED_UNGRADED",
+      requestId: result.requestId,
+      httpStatus: 200,
+      billableUnits: [...billableUnits],
+      artifact,
+      vendorResponse: {
+        ...(result.data as Record<string, unknown>),
+        observedDurationSeconds: outDuration,
+        sourceDurationSeconds: withSource ? sourceDuration : null,
+      },
+    });
+  } catch (err) {
+    const refused = isRefusal(err);
+    console.error(`\nTEST ${test}: FAIL${refused ? " — moderation refusal" : ""}`);
+    if (refused) {
+      console.error("");
+      console.error("  Wan refuses the likeness Kling accepted. Read the");
+      console.error("  vendor's words below before concluding anything —");
+      console.error("  its refusal format has not been seen before.");
+      console.error("");
+    }
+    console.error(describeFalError(err));
+    console.error(`  cost: ${reportedCost()}`);
+
+    await writeSidecar(sidecarPath, {
+      test,
+      timestamp: ts,
+      endpoint,
+      prompt,
+      promptFile,
+      inputs: {
+        references: plan.wanReferencePaths,
+        source: withSource ? sourcePath : null,
+      },
+      parameters: input,
+      result: refused ? "FAIL_REFUSED" : "FAIL",
+      requestId: requestIdOf(err),
+      httpStatus: statusOf(err),
+      billableUnits: [...billableUnits],
+      artifact: null,
+      vendorResponse: bodyOf(err),
+    });
+
+    process.exit(1);
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
   const tests = parseTests();
@@ -1982,6 +2778,12 @@ async function main(): Promise<void> {
   for (const test of plan.tests) {
     if (isSheetTest(test)) {
       producedSheet = await runSheet(plan, test);
+    } else if (test === "sheet-split") {
+      const sheet = producedSheet ?? plan.sheetPaths[0];
+      if (sheet === null || sheet === undefined) {
+        die("Internal: sheet-split reached with no sheet resolved.");
+      }
+      await runSheetSplit(sheet);
     } else if (test === "video") {
       /**
        * A sheet generated in THIS run wins over SHEET_PATHS. Running
@@ -1995,6 +2797,8 @@ async function main(): Promise<void> {
       await runVideoCall("video", [sheet], plan);
     } else if (isKlingTest(test)) {
       await runKlingCall(plan);
+    } else if (isWanTest(test)) {
+      await runWanCall(test, plan);
     } else if (test === "raw") {
       const photo = plan.photoPaths[0];
       if (photo === undefined) {

@@ -1,0 +1,91 @@
+Create a hyper-realistic photographic character reference sheet of the fictional character shown in the provided reference images.
+
+The sheet will be cut into four separate reference images and fed to a video model as identity references, so it must be four clean, evenly divided panels with nothing else on it — no titles, no labels, no captions, no text of any kind anywhere on the image.
+
+CHARACTER IDENTITY
+
+Use the provided reference images as the primary and authoritative identity reference.
+Do not change, redesign, reinterpret or modify any facial feature.
+
+Preserve the character's exact:
+- face shape
+- facial proportions
+- eyes and eye color
+- eyebrow shape and thickness
+- nose
+- lips
+- jawline
+- cheekbones
+- chin
+- ears
+- skin tone and undertone
+- hair color
+- hairstyle
+- hairline
+- facial hair, if present, exactly as in the reference
+- natural facial asymmetry
+- freckles, moles or other distinctive facial details visible in the reference
+
+The character must look like the exact same fictional character from the provided reference images, not a similar-looking person or a redesigned version.
+Do not beautify, idealize, age, de-age, masculinize, feminize or otherwise alter the character's appearance.
+Only include eyeglasses if the character is clearly wearing eyeglasses in the reference images, and then include them in every panel.
+Clothing is the single exception to this rule: it is standardized and specified in the CLOTHING section below.
+
+CLOTHING
+
+The character wears the exact same standardized outfit in every panel, regardless of what the character is wearing in the reference images:
+- a plain black short-sleeve crew-neck t-shirt, with no logos, no graphics, no printed text and no visible branding
+- plain blue denim jeans, standard straight fit, with no rips, no distressing and no visible branding
+- plain white low-top sneakers
+
+The clothing is prescribed by these instructions and is not taken from the reference images. Ignore the clothing worn in the reference images entirely.
+Do not add hats, jewelry, watches, scarves, bags or any other accessories.
+Use a neutral, natural fit that makes the body proportions easy to read. Not oversized, not baggy, not tight.
+
+LAYOUT
+
+One image, landscape, divided into exactly four panels of identical width arranged in a single horizontal row, together spanning the full width and full height of the image.
+Separate the panels with thin, straight, clean black border lines. Every panel has the same pure white background.
+Every panel has clear empty margin between the character and the panel border. The character never touches or is cut off by a border.
+
+From left to right:
+
+PANEL 1 — FACE
+Head-and-shoulders portrait, straight on, looking directly at the camera, neutral relaxed expression, mouth closed.
+Frame from the top of the chest to above the top of the head. The head occupies approximately 70% of the panel height, with clear empty space above the hair.
+The full hairstyle, the ears and the whole face are completely visible. Do not crop the hair or the top of the head.
+Sharp focus on the eyes. This is the primary identity panel — maximum facial detail.
+
+PANEL 2 — FRONT
+Full body, straight-on view, standing naturally, arms relaxed at the sides, feet slightly apart, looking at the camera.
+The full figure from the top of the head to the bottom of the shoes occupies approximately 92% of the panel height, with small and roughly equal margins above and below.
+
+PANEL 3 — LEFT SIDE
+Full body, exact 90-degree left profile, standing naturally, arms relaxed at the sides, looking straight ahead.
+Same figure scale as panel 2.
+
+PANEL 4 — BACK
+Full body, exact rear view, standing naturally, arms relaxed at the sides.
+Same figure scale as panel 2.
+
+In panels 2, 3 and 4 height is the limiting dimension: scale the figure to the panel height and let the horizontal space on either side vary naturally with the character's build. Do not scale the figure down or narrow the body to create side margin. The full width of the body including both arms stays visible with clear space on both sides.
+All three full-body panels use the identical figure scale, camera height, distance and perspective, so the character appears exactly the same size in each.
+
+BODY CONSISTENCY
+
+The three full-body panels depict the exact same person from different angles, and the face panel is that same person.
+Reproduce the character's actual body type, build, weight and proportions exactly as they appear in the reference images.
+Do not slim, thin, broaden, lengthen, heighten or otherwise idealize the body.
+Do not generate four slightly different versions of the character. Identical face, hair, skin tone, body proportions, clothing and shoes in every panel.
+
+REALISM AND LIGHTING
+
+Hyper-realistic photography. It should look like real studio photographs, not concept art, illustration, painting, 3D rendering, CGI, cartoon, anime or stylized character art.
+Natural skin texture with visible pores and subtle imperfections. Realistic hair with individual strands. Realistic fabric texture and folds. Realistic eyes with natural reflections.
+Soft, even, neutral white lighting from the front, identical in every panel, with no strong directional shadows, no color cast, no dramatic or cinematic lighting, no beauty lighting.
+Pure clean white background in every panel. No environment, no furniture, no floor line, no scenery, no props, no shadows on the background.
+
+FINAL CHECK
+
+Four panels in one row, thin black borders, white background, no text anywhere, one identical character: face close-up, front, left side, back.
+Prioritize identity accuracy and consistency over artistic interpretation.
