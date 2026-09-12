@@ -9,11 +9,27 @@ README — including the `out/` folder the script writes to.
 | ----- | -------------------------------- | ----------------- |
 | `sheet` | the photos in `CONFIG.photos` | just the fal key |
 | `sheet-split` | a sheet — `SHEET_PATHS[0]` or `sheet` earlier in the list | `ffmpeg` on PATH; no key, no cost |
+| `location` | `CONFIG.location.promptFile` — a text-to-image prompt, no inputs | just the fal key (~$0.04) |
 | `video` | `source.mp4` + a sheet | `ffprobe` on PATH |
 | `raw` | `CONFIG.photos[0]` + `source.mp4` | `ffprobe` on PATH |
 | `kling` | `CONFIG.kling.elementFrontal` + `elementReferences` + `source720.mp4` | `ffprobe` on PATH |
-| `wan` | `CONFIG.wan.references` + `CONFIG.wan.source` (`source720.mp4`) | `ffprobe` on PATH |
-| `wan-ref` | `CONFIG.wan.references` only — no source clip | `ffprobe` on PATH (to measure the output) |
+| `wan` | `CONFIG.wan.references` + `CONFIG.wan.source` | `ffprobe` on PATH |
+| `wan-ref` | `CONFIG.wan.referenceOnlyImages` (a location plate, or empty) — no source clip. The authoring call. | `ffprobe` on PATH (to measure the output) |
+
+## Authoring a source clip
+
+The order for a new idea, after `/produce <slug>` has written its prompts:
+
+```
+npm run spike:fal -w server -- location          # only if the story asked for a plate
+npm run spike:fal -w server -- wan-ref           # the source clip, from generate.txt
+npm run spike:fal -w server -- sheet,sheet-split # the customer's references
+npm run spike:fal -w server -- wan               # the edit
+```
+
+Between steps, move the outputs into CONFIG: the plate into
+`wan.referenceOnlyImages`, the clip into `fixtures/` and `wan.source`, the
+four panels into `wan.references`.
 
 Run from the **repo root** — that is where the workspace is defined.
 

@@ -58,6 +58,27 @@ Sources for the gate idea: `smixs/visual-skills` (dramaturgy gates, CC BY
   survives a swap; "casual clothes" does not.
 - Props never change hands unless the story says so, and then say when.
 
+## Location
+
+Every story names its location in prose. Some locations also need a
+**location plate** — a still image, generated from text, that the authoring
+call takes as a reference so the place is the one you chose and not one the
+model imagined. Ask for one when the place is *specific*: a particular
+house dressed for Christmas, a shop with a look, a room whose layout the
+beats depend on. Do not ask for one when prose does the job ("a snowy
+street at night").
+
+A plate is described like a set, not a shot: what is built, what it is made
+of, where the light comes from, time of day, weather, season, dressing and
+props. It contains **no people** — the placeholder character comes from
+`generate.txt`, and a person in the plate fights that. Portrait, 9:16-ish,
+the whole playable space visible.
+
+The plate is cited only in `generate.txt` (as `Image 1`) and scoped:
+"Image 1 is the location. Use it for the building, the dressing, the light
+and the layout, not for any person." It is never sent with `edit.txt` —
+by then the place is in Video 1.
+
 ## Camera
 
 Name the shot and the move, in this vocabulary and no other:
@@ -105,13 +126,20 @@ named in every beat, even when it is "static, unchanged".
 - Duration is an integer field, not prose. Aspect ratio is a field. Do not
   write "13 seconds · 9:16 · 720p" in the prompt.
 
-### Two prompts per idea
+### Two prompts per idea, three when the location needs a plate
+
+**`location.txt`** (only when the story says a plate is needed) is a
+text-to-image prompt for gpt-image-2.5: the set description from the
+Location section, no people, portrait. The spike's `location` test turns it
+into a PNG.
 
 **`generate.txt`** authors the source clip. It describes the whole scene —
 character, wardrobe, location, props, camera, beats, realism, exclusions —
 because nothing exists yet. The character here is a *placeholder person*,
 described just enough to be filmed (build, hair, wardrobe) and never as a
-real or named individual.
+real or named individual. If there is a plate, the prompt opens by scoping
+it as `Image 1` (see Location) and the LOCATION section says "as in
+Image 1" rather than re-describing the set.
 
 **`edit.txt`** is what a customer's render sends. It must:
 
@@ -151,3 +179,6 @@ returns this list, ticked, with its output.
 - [ ] Citations are `Image N` / `Video 1`, never `@`
 - [ ] No reference image described; no scene inventory beyond the character
 - [ ] No "13 seconds · 9:16 · 720p" style header — those are API fields
+- [ ] If the story asks for a location plate: `location.txt` exists, has no
+      people in it, and `generate.txt` scopes it as `Image 1`; `edit.txt`
+      does not mention it

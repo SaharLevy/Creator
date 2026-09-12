@@ -9,6 +9,7 @@ studio/
   ideas/<slug>/
     idea.md             /idea writes this; frontmatter carries the status
     story.md            storyteller agent
+    location.txt        wan-prompter agent — a still of the place, only when the story asks for one
     generate.txt        wan-prompter agent — authors the source clip
     edit.txt            wan-prompter agent — a customer's edit of Video 1
 ```

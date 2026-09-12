@@ -30,7 +30,15 @@ stop: write nothing, and report the failing lines with the exact fix the
 story needs. A story that fails the gate goes back to `storyteller`, not
 into a prompt.
 
-## Step 2 — `generate.txt`
+## Step 2 — `location.txt` (only if the story's Plate is `yes`)
+
+A text-to-image prompt for gpt-image-2.5, from the story's plate paragraph.
+Shape: one paragraph of set description (built, materials, light, time,
+weather, season, dressing, props), then "Photorealistic, natural light,
+portrait framing showing the whole space. No people, no text, no
+watermark." Nothing about the character or the action.
+
+## Step 3 — `generate.txt`
 
 The prompt that authors the source clip. Nothing exists yet, so it describes
 everything: character 1 as a placeholder person (build, hair, the full
@@ -38,16 +46,20 @@ wardrobe from the table — never a real or named individual), any extras,
 the location, props with hand, the camera, the beats with timestamps, the
 performance, the realism, and the exclusions as plain sentences.
 
-Shape:
+Shape (the first block only when there is a plate):
 
 ```
+Image 1 is the location. Use it for the building, the dressing, the light
+and the layout. It contains no person; do not take any person from it.
+
 <One-sentence premise, the way FILMCRAFT's logline reads.>
 
 CHARACTER 1
 <placeholder person: build, hair, skin, age range; the full wardrobe; props and hand>
 
 LOCATION
-<from story.md>
+<from story.md — or, with a plate, "As in Image 1." plus only what the
+beats need that a still cannot show (what is sticky, what moves)>
 
 CAMERA
 <physical human-operated camera, the shot size and height, the one move; shallow/deep>
@@ -67,7 +79,7 @@ REALISM
 
 No header line with duration, aspect or resolution — those are API fields.
 
-## Step 3 — `edit.txt`
+## Step 4 — `edit.txt`
 
 The prompt a customer's render sends, with the source clip as Video 1 and
 the four sheet-split panels as Image 1–4. Shape, in this order:
@@ -93,15 +105,21 @@ the four sheet-split panels as Image 1–4. Shape, in this order:
 Do not describe what Image 1–4 look like beyond the preamble. Do not
 describe the room, the props or the extras beyond what the replaced
 character touches. Do not use `@`. Do not request text, captions or names.
+Do not mention the location plate — in `edit.txt` the place is Video 1.
 
-## Step 4 — write and report
+## Step 5 — write and report
 
-Write both files to `studio/ideas/<slug>/`. Set `status: prompts` in
+Write the files to `studio/ideas/<slug>/`. Set `status: prompts` in
 `idea.md`'s frontmatter, touching nothing else. Report:
 
 - the gate, every line ticked
-- the two paths
-- the `CONFIG.wan` values the spike needs: `duration` (the integer),
-  `aspectRatio: "9:16"`, `editPromptFile: "studio/ideas/<slug>/edit.txt"`,
-  `referencePromptFile: "studio/ideas/<slug>/generate.txt"`
+- the paths written (two or three)
+- the CONFIG values the spike needs:
+  - `CONFIG.wan.duration` (the integer) and `referenceOnlyDuration` (same)
+  - `CONFIG.wan.aspectRatio: "9:16"`
+  - `CONFIG.wan.editPromptFile: "studio/ideas/<slug>/edit.txt"`
+  - `CONFIG.wan.referencePromptFile: "studio/ideas/<slug>/generate.txt"`
+  - with a plate: `CONFIG.location.promptFile: "studio/ideas/<slug>/location.txt"`,
+    and a note that the `location` test's PNG goes in
+    `CONFIG.wan.referenceOnlyImages` before `wan-ref`
 - anything in the story you had to interpret, in one line each

@@ -36,19 +36,26 @@ Relay, in this order and nothing else:
 
 - The logline and the character table from `storyteller`.
 - The gate from `wan-prompter`, every line.
-- The three paths written.
-- The `CONFIG.wan` block to paste into `server/scripts/spike-fal.ts`:
+- The paths written (three, or four with a location plate).
+- The CONFIG values to paste into `server/scripts/spike-fal.ts`:
 
   ```ts
+  // CONFIG.wan
   duration: <integer>,
+  referenceOnlyDuration: <same integer>,
   aspectRatio: "9:16",
   editPromptFile: "studio/ideas/<slug>/edit.txt",
   referencePromptFile: "studio/ideas/<slug>/generate.txt",
+  // CONFIG.location — only with a plate
+  promptFile: "studio/ideas/<slug>/location.txt",
   ```
 
-- One line: the source clip does not exist yet. Authoring it is
-  `npm run spike:fal -w server -- wan-ref` with `referencePromptFile`
-  pointed at `generate.txt` and `referenceOnlyDuration` set to the
-  duration; the edit test needs that clip in `fixtures/` afterwards.
+- The run order, as a numbered list, only the steps that apply:
+  1. `-- location` (plate only) → put the PNG in `CONFIG.wan.referenceOnlyImages`
+  2. `-- wan-ref` → the source clip; move it into `fixtures/` and set `CONFIG.wan.source`
+  3. `-- sheet,sheet-split` → put the four panels in `CONFIG.wan.references`
+  4. `-- wan` → the edit
+
+Do not start the spike. Do not commit.
 
 Do not start the spike. Do not commit.

@@ -44,6 +44,13 @@ Two or three sentences. Concrete surfaces, light source, the one thing that
 makes the scene absurd or spectacular. What the camera can see, nothing it
 cannot.
 
+**Plate:** yes | no — one line on why (FILMCRAFT → Location says when).
+
+If yes, a paragraph describing the set for a still image: what is built,
+materials, where the light comes from, time of day, weather, season,
+dressing, props in place. No people. Portrait framing that shows the whole
+playable space.
+
 ## Beats
 
 0:00–0:0X — HOOK — <action, ≤20 words>. Camera: <size, height, move>.
@@ -74,6 +81,8 @@ Rules you do not bend:
 - No dialogue, no on-screen text, no sound cues the joke depends on.
 - One camera move per beat, from FILMCRAFT's vocabulary only.
 - The customer ends up charming. Rewrite the turn until they do.
+- If `idea.md` names a specific place or says it wants a location image,
+  the plate is `yes`. Otherwise decide by FILMCRAFT's rule and say why.
 
 When the story is written, update `idea.md`'s frontmatter `status` to
 `story` (keep everything else in the file as it is), and report back with

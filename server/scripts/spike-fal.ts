@@ -81,9 +81,15 @@ type SpikeConfig = {
     elementFrontal: string | null;
     elementReferences: readonly string[];
   };
+  location: {
+    promptFile: string;
+    imageSize: { width: number; height: number };
+    quality: string;
+  };
   wan: {
     source: string;
     references: readonly string[];
+    referenceOnlyImages: readonly string[];
     tier: "standard" | "prime";
     resolution: "480p" | "720p" | "1080p";
     duration: "match-source" | number | null;
@@ -267,6 +273,26 @@ const CONFIG: SpikeConfig = {
     elementReferences: ["sahar2.JPG", "sahar3.JPG"],
   },
 
+  location: {
+    /**
+     * A text-to-image prompt for the place a source clip is filmed in: the
+     * Christmas house, the honey-floored room. The studio pipeline writes
+     * one as studio/ideas/<slug>/location.txt when the story needs a
+     * specific place; a `/` in the name resolves from the repo root.
+     */
+    promptFile: "studio/ideas/honey-floor/location.txt",
+
+    /**
+     * Portrait, because the clip is 9:16. 1024x1536 is the closest size
+     * gpt-image-2.5 sells (2:3) and costs $0.04 at high. This is a scene
+     * plate, not a face — it does not need the sheet's pixels.
+     */
+    imageSize: { width: 1024, height: 1536 },
+
+    /** low | medium | high | xhigh | max */
+    quality: "high",
+  },
+
   wan: {
     /**
      * Only the `wan` test sends a source. Wan's limits on it are loose: up to
@@ -301,6 +327,20 @@ const CONFIG: SpikeConfig = {
      * a "same but slightly different" reference shifts the identity.
      */
     references: ["sahar1.JPG", "sahar2.JPG", "sahar3.JPG"],
+
+    /**
+     * References for `wan-ref` only — the AUTHORING call, where there is no
+     * Video 1 and the prompt describes the scene. What goes here is a
+     * location plate from the `location` test, so the clip is built around
+     * a place you chose rather than one the model imagined:
+     *
+     *   referenceOnlyImages: ["out/20260913-140000-location.png"],
+     *
+     * generate.txt then cites it as Image 1. Empty means a text-only
+     * generation, which is also fine. Nobody's face belongs here: the
+     * source clip has a placeholder person in it on purpose.
+     */
+    referenceOnlyImages: [],
 
     /**
      * Same schema at two prices. Standard $0.05 / $0.10 / $0.20 per second
@@ -387,6 +427,9 @@ const PROMPTS = resolve(HERE, "prompts");
  */
 const IMAGE_ENDPOINT = "openai/gpt-image-2.5/flare/edit";
 const IMAGE_ENDPOINT_GPT_IMAGE_2 = "openai/gpt-image-2/edit";
+
+/** Same model, no input images — location plates start from text alone. */
+const IMAGE_ENDPOINT_TEXT_TO_IMAGE = "openai/gpt-image-2.5/flare/text-to-image";
 const VIDEO_ENDPOINT = "bytedance/seedance-2.5/reference-to-video";
 
 /**
@@ -514,6 +557,7 @@ const TESTS = [
   "sheet",
   "sheet-seedream",
   "sheet-split",
+  "location",
   "video",
   "raw",
   "pair",
@@ -1082,6 +1126,12 @@ function usage(): never {
       "          four files in CONFIG.wan.references in the printed order;",
       "          the prompt preamble cites them as Image 1..4.",
       "",
+      `  location  CONFIG.location.promptFile -> ${IMAGE_ENDPOINT_TEXT_TO_IMAGE}`,
+      "          Needs: VENDOR_API_KEY. No inputs. About $0.04.",
+      "          A scene plate — the place a source clip is filmed in. Put",
+      "          the PNG in CONFIG.wan.referenceOnlyImages; generate.txt",
+      "          cites it as Image 1 when wan-ref authors the clip.",
+      "",
       "  sheet-seedream",
       "          The same photos and prompt -> bytedance/seedream/v5/pro/edit",
       "          Needs: VENDOR_API_KEY and CONFIG.photos",
@@ -1120,12 +1170,14 @@ function usage(): never {
       "          on a 6s clip. Run it twice: raw photos (moderation), then",
       "          the sheet-split panels (consistency), and compare.",
       "",
-      "  wan-ref The same references and NO source -> the same endpoint",
-      "          Needs: VENDOR_API_KEY, the reference photos",
-      "          Photos and a prompt, and the model builds the clip around the",
-      "          person. Answers likeness and moderation on their own, with",
-      "          the edit question taken out. Same price per second;",
-      "          CONFIG.wan.referenceOnlyDuration sets the length.",
+      "  wan-ref CONFIG.wan.referenceOnlyImages and NO source -> the same endpoint",
+      "          Needs: VENDOR_API_KEY. References optional.",
+      "          The AUTHORING call: generate.txt describes the whole scene",
+      "          with a placeholder person, and a location plate (if any) is",
+      "          Image 1. The output is the source clip the `wan` test then",
+      "          edits. Same price per second; referenceOnlyDuration sets",
+      "          the length. Point referenceOnlyImages at photos instead to",
+      "          run it as the old likeness-without-a-source experiment.",
       "",
       "  pair    TWO+ sheets + a two-person source -> the video endpoint",
       "          Needs: SHEET_PATHS with at least two entries, and a source",
@@ -1205,8 +1257,10 @@ type Plan = {
   wanSourcePath: string | null;
   wanSourceDuration: number | null;
   wanReferencePaths: string[];
+  wanReferenceOnlyPaths: string[];
   wanEditPrompt: string | null;
   wanReferencePrompt: string | null;
+  locationPrompt: string | null;
 };
 
 async function preflight(tests: Test[]): Promise<Plan> {
@@ -1257,6 +1311,9 @@ async function preflight(tests: Test[]): Promise<Plan> {
     : null;
   const wanReferencePrompt = tests.includes("wan-ref")
     ? await loadPrompt(CONFIG.wan.referencePromptFile, "wan-ref")
+    : null;
+  const locationPrompt = tests.includes("location")
+    ? await loadPrompt(CONFIG.location.promptFile, "location")
     : null;
 
   let photoPaths: string[] = [];
@@ -1556,19 +1613,33 @@ async function preflight(tests: Test[]): Promise<Plan> {
   let wanSourcePath: string | null = null;
   let wanSourceDuration: number | null = null;
   let wanReferencePaths: string[] = [];
+  let wanReferenceOnlyPaths: string[] = [];
   if (needsWan) {
-    if (CONFIG.wan.references.length === 0) {
+    /**
+     * `wan` cites people; `wan-ref` cites a place, or nothing. Both arrays
+     * are checked whenever either test runs, so a stale path in the one not
+     * in use today is caught today.
+     */
+    if (needsWanSource && CONFIG.wan.references.length === 0) {
       die("CONFIG.wan.references is empty. Name at least one file in fixtures/.");
     }
-    if (CONFIG.wan.references.length > WAN_REF_IMAGES_MAX) {
-      die(
-        `CONFIG.wan.references has ${CONFIG.wan.references.length} entries. Wan accepts at most ${WAN_REF_IMAGES_MAX} reference images.`,
-      );
+    for (const [name, list] of [
+      ["references", CONFIG.wan.references],
+      ["referenceOnlyImages", CONFIG.wan.referenceOnlyImages],
+    ] as const) {
+      if (list.length > WAN_REF_IMAGES_MAX) {
+        die(
+          `CONFIG.wan.${name} has ${list.length} entries. Wan accepts at most ${WAN_REF_IMAGES_MAX} reference images.`,
+        );
+      }
     }
 
     wanReferencePaths = CONFIG.wan.references.map((p) => resolve(FIXTURES, p));
+    wanReferenceOnlyPaths = CONFIG.wan.referenceOnlyImages.map((p) =>
+      resolve(FIXTURES, p),
+    );
     const missing: string[] = [];
-    for (const p of wanReferencePaths) {
+    for (const p of [...wanReferencePaths, ...wanReferenceOnlyPaths]) {
       if (!(await exists(p))) missing.push(basename(p));
     }
     if (missing.length > 0) {
@@ -1578,9 +1649,10 @@ async function preflight(tests: Test[]): Promise<Plan> {
           "",
           `Put them in: ${FIXTURES}`,
           "",
-          "These go in as Image 1..N, in CONFIG.wan.references order. Real",
-          "photos or a generated sheet from out/ — the prompt cites them by",
-          "number either way.",
+          "These go in as Image 1..N, in array order. CONFIG.wan.references",
+          "is for `wan` (the sheet panels or real photos);",
+          "CONFIG.wan.referenceOnlyImages is for `wan-ref` (a location plate",
+          "from the `location` test, or nothing).",
         ].join("\n"),
       );
     }
@@ -1672,9 +1744,15 @@ async function preflight(tests: Test[]): Promise<Plan> {
   }
   if (needsWan) {
     const rate = WAN_PRICE_PER_SECOND[CONFIG.wan.tier][CONFIG.wan.resolution];
-    console.log(
-      `  wan:       ${CONFIG.wan.tier} ${CONFIG.wan.resolution}, $${rate}/s, refs: ${CONFIG.wan.references.join(", ")}`,
-    );
+    console.log(`  wan:       ${CONFIG.wan.tier} ${CONFIG.wan.resolution}, $${rate}/s`);
+    if (needsWanSource) {
+      console.log(`  wan refs:  ${CONFIG.wan.references.join(", ")}`);
+    }
+    if (tests.includes("wan-ref")) {
+      console.log(
+        `  wan-ref:   ${CONFIG.wan.referenceOnlyImages.length === 0 ? "(no references — text only)" : CONFIG.wan.referenceOnlyImages.join(", ")}`,
+      );
+    }
     if (wanSourceDuration !== null) {
       console.log(
         `  wan src:   ${CONFIG.wan.source}, ${wanSourceDuration.toFixed(2)}s`,
@@ -1696,6 +1774,11 @@ async function preflight(tests: Test[]): Promise<Plan> {
   if (wanReferencePrompt !== null) {
     console.log(`  prompt:    ${promptLabel(CONFIG.wan.referencePromptFile)}`);
   }
+  if (locationPrompt !== null) {
+    console.log(
+      `  location:  ${promptLabel(CONFIG.location.promptFile)}, ${CONFIG.location.imageSize.width}x${CONFIG.location.imageSize.height} ${CONFIG.location.quality}`,
+    );
+  }
 
   return {
     tests,
@@ -1712,8 +1795,10 @@ async function preflight(tests: Test[]): Promise<Plan> {
     wanSourcePath,
     wanSourceDuration,
     wanReferencePaths,
+    wanReferenceOnlyPaths,
     wanEditPrompt,
     wanReferencePrompt,
+    locationPrompt,
   };
 }
 
@@ -1956,6 +2041,132 @@ async function runSheetSplit(sheet: string): Promise<string[]> {
   console.log("  drew the panels unevenly and the sheet needs regenerating.");
 
   return artifacts;
+}
+
+// ---------------------------------------------------------------------------
+// Test: location — a scene plate for the authoring call
+// ---------------------------------------------------------------------------
+
+/**
+ * Text-to-image, no inputs: the place a source clip is filmed in, drawn from
+ * `CONFIG.location.promptFile`. The plate goes into `wan-ref` as Image 1 via
+ * CONFIG.wan.referenceOnlyImages so the clip is built around a place you
+ * chose. It never goes into `wan` — by then the place is in Video 1.
+ *
+ * No moderation question here; nobody's face is involved. About $0.04.
+ */
+async function runLocation(plan: Plan): Promise<string> {
+  const ts = stamp();
+  const artifact = resolve(OUT, `${ts}-location.png`);
+  const sidecarPath = resolve(OUT, `${ts}-location.json`);
+
+  const prompt = plan.locationPrompt;
+  if (prompt === null) die("Internal: location test reached with no prompt.");
+
+  const endpoint = IMAGE_ENDPOINT_TEXT_TO_IMAGE;
+  const parameters = {
+    quality: CONFIG.location.quality,
+    output_format: "png",
+    num_images: 1,
+    image_size: CONFIG.location.imageSize,
+  };
+
+  console.log(`\n${"=".repeat(72)}`);
+  console.log("TEST: location — scene plate from text");
+  console.log(`  endpoint: ${endpoint}`);
+  console.log(`  prompt:   ${promptLabel(CONFIG.location.promptFile)}`);
+  console.log(
+    `  size:     ${CONFIG.location.imageSize.width}x${CONFIG.location.imageSize.height} ${CONFIG.location.quality}`,
+  );
+  console.log("=".repeat(72));
+
+  resetCost();
+
+  try {
+    const result = await fal.subscribe(endpoint, {
+      input: { prompt, ...parameters },
+      logs: true,
+      onQueueUpdate: (update) => {
+        if (update.status === "IN_PROGRESS") {
+          for (const log of update.logs ?? []) {
+            console.log(`  [fal] ${log.message}`);
+          }
+        }
+      },
+    });
+
+    const url = (result.data as { images?: { url?: string }[] }).images?.[0]
+      ?.url;
+    if (url === undefined) {
+      await writeSidecar(sidecarPath, {
+        test: "location",
+        timestamp: ts,
+        endpoint,
+        prompt,
+        promptFile: CONFIG.location.promptFile,
+        inputs: {},
+        parameters,
+        result: "FAIL",
+        requestId: result.requestId,
+        httpStatus: 200,
+        billableUnits: [...billableUnits],
+        artifact: null,
+        vendorResponse: result.data,
+      });
+      die(`Location test returned no image. requestId ${result.requestId}`);
+    }
+
+    await download(url, artifact);
+
+    console.log("\nTEST location: PASS");
+    console.log(`  requestId: ${result.requestId}`);
+    console.log(`  saved:     ${artifact}`);
+    console.log(`  cost:      ${reportedCost()}`);
+
+    await writeSidecar(sidecarPath, {
+      test: "location",
+      timestamp: ts,
+      endpoint,
+      prompt,
+      promptFile: CONFIG.location.promptFile,
+      inputs: {},
+      parameters,
+      result: "PASS",
+      requestId: result.requestId,
+      httpStatus: 200,
+      billableUnits: [...billableUnits],
+      artifact,
+      vendorResponse: result.data,
+    });
+
+    console.log("\n  Put it in CONFIG.wan.referenceOnlyImages and run wan-ref.");
+    console.log("  Look at it first — a plate with a person in it will fight");
+    console.log("  the placeholder character generate.txt describes.");
+
+    return artifact;
+  } catch (err) {
+    console.error("\nTEST location: FAIL");
+    console.error(describeFalError(err));
+    console.error(`  cost: ${reportedCost()}`);
+
+    await writeSidecar(sidecarPath, {
+      test: "location",
+      timestamp: ts,
+      endpoint,
+      prompt,
+      promptFile: CONFIG.location.promptFile,
+      inputs: {},
+      parameters,
+      result: isRefusal(err) ? "FAIL_REFUSED" : "FAIL",
+      requestId: requestIdOf(err),
+      httpStatus: statusOf(err),
+      billableUnits: [...billableUnits],
+      artifact: null,
+      vendorResponse: bodyOf(err),
+    });
+
+    process.exit(1);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2520,8 +2731,16 @@ async function runWanCall(test: WanTest, plan: Plan): Promise<void> {
     : CONFIG.wan.referencePromptFile;
   if (prompt === null) die(`Internal: ${test} test reached with no prompt.`);
 
-  if (plan.wanReferencePaths.length === 0) {
-    die(`Internal: ${test} test reached with no references resolved.`);
+  /**
+   * `wan` cites the person (sheet panels or photos); `wan-ref` cites the
+   * place, if any — it is the authoring call, and the person in it is a
+   * placeholder the prompt describes.
+   */
+  const referencePaths = withSource
+    ? plan.wanReferencePaths
+    : plan.wanReferenceOnlyPaths;
+  if (withSource && referencePaths.length === 0) {
+    die("Internal: wan test reached with no references resolved.");
   }
 
   const tier = CONFIG.wan.tier;
@@ -2555,7 +2774,10 @@ async function runWanCall(test: WanTest, plan: Plan): Promise<void> {
     );
   }
   console.log(`  endpoint:  ${endpoint}`);
-  plan.wanReferencePaths.forEach((p, i) => {
+  if (referencePaths.length === 0) {
+    console.log("  images:    none — text-only generation");
+  }
+  referencePaths.forEach((p, i) => {
     console.log(`  Image ${i + 1}:   ${basename(p)}`);
   });
   if (withSource) {
@@ -2585,13 +2807,12 @@ async function runWanCall(test: WanTest, plan: Plan): Promise<void> {
     };
 
     const referenceUrls: string[] = [];
-    for (const p of plan.wanReferencePaths) {
+    for (const p of referencePaths) {
       referenceUrls.push(await uploadImage(p));
     }
 
     input = {
       prompt,
-      reference_image_urls: referenceUrls,
       duration,
       resolution: CONFIG.wan.resolution,
       aspect_ratio: CONFIG.wan.aspectRatio,
@@ -2600,6 +2821,7 @@ async function runWanCall(test: WanTest, plan: Plan): Promise<void> {
       enable_thinking: CONFIG.wan.thinking,
     };
     if (CONFIG.wan.seed !== null) input["seed"] = CONFIG.wan.seed;
+    if (referenceUrls.length > 0) input["reference_image_urls"] = referenceUrls;
 
     if (withSource) {
       const sourceBlob = await openAsBlob(sourcePath as string, {
@@ -2634,7 +2856,7 @@ async function runWanCall(test: WanTest, plan: Plan): Promise<void> {
     };
 
     const inputs = {
-      references: plan.wanReferencePaths,
+      references: referencePaths,
       source: withSource ? sourcePath : null,
     };
 
@@ -2751,7 +2973,7 @@ async function runWanCall(test: WanTest, plan: Plan): Promise<void> {
       prompt,
       promptFile,
       inputs: {
-        references: plan.wanReferencePaths,
+        references: referencePaths,
         source: withSource ? sourcePath : null,
       },
       parameters: input,
@@ -2784,6 +3006,8 @@ async function main(): Promise<void> {
         die("Internal: sheet-split reached with no sheet resolved.");
       }
       await runSheetSplit(sheet);
+    } else if (test === "location") {
+      await runLocation(plan);
     } else if (test === "video") {
       /**
        * A sheet generated in THIS run wins over SHEET_PATHS. Running

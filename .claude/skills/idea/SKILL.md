@@ -45,9 +45,15 @@ nothing at all.
       Premise: <one sentence — the situation and the turn>
       Why it shares: <one sentence>
       Character 1: <role>, <the one wardrobe detail that defines them>
+      Location: <the place in a phrase> — plate: yes | no
       Extras: none | <non-face extras>
       Hook: <what is already happening in frame one>
    ```
+
+   "Plate" means a generated location image the authoring call will use as
+   a reference (FILMCRAFT → Location). Say yes when the place has to be
+   *specific* — a particular house at Christmas, a shop with a look. If the
+   user's seed names a place or asks for a location image, it is yes.
 
    Every pitch must survive the FILMCRAFT gate on its face: one replaceable
    character, physical not verbal, fits 10–15s in one take, the customer
@@ -73,6 +79,7 @@ nothing at all.
    **Premise:** …
    **Why it shares:** …
    **Character 1:** …
+   **Location:** … — plate: yes | no
    **Extras:** …
    **Hook:** …
 
