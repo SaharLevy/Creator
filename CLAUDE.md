@@ -35,6 +35,8 @@ CreatorApp/
       utils/             validate.ts, customErrors.ts, validators.ts
       video/             VideoProvider + adapters (server only)
       <model>/           one folder per model
+  studio/                template authoring — FILMCRAFT.md rules, ideas/<slug>/
+                         (idea → story → prompts via /idea and /produce)
 ```
 
 ## Code conventions
