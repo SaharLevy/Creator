@@ -119,8 +119,10 @@ Do not build around either outcome until they are tested.
 
 ## Working style
 
-Explain reasoning, not just the what. Avoid clever solutions that are hard to
-explain later. Ask before making structural decisions rather than guessing.
+Keep output short. Give the reasoning behind a decision in one line, not a
+paragraph — if I want the full picture I'll ask, or run `/eli5 <topic>`.
+Avoid clever solutions that are hard to explain later. Ask before making
+structural decisions rather than guessing.
 
 ## Branching
 
