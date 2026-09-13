@@ -106,11 +106,7 @@ type SpikeConfig = {
 
 const CONFIG: SpikeConfig = {
   /** Fixture filenames, relative to fixtures/. gpt-image-2.5 accepts up to 16. */
-  photos: [
-    /*"chatGPT-Noam1.png", "chatGPT-Noam2.jpeg", "chatGPT-Noam3.jpeg"*/ "sahar1.JPG",
-    "sahar2.JPG",
-    "sahar3.JPG",
-  ],
+  photos: ["chatGPT-Noam1.png", "chatGPT-Noam2.jpeg", "chatGPT-Noam3.jpeg"],
 
   /**
    * 1.8-30.2s, MP4 or MOV, <=200 MB. Used by the video and raw tests.
@@ -297,11 +293,20 @@ const CONFIG: SpikeConfig = {
     /**
      * Only the `wan` test sends a source. Wan's limits on it are loose: up to
      * 5 clips totalling 15s, each at 16fps or better, and no documented pixel
-     * bound. source720.mp4 rather than source.mp4 all the same — it is the
-     * file the Kling run used, so a 720p reference feeding a 720p output is
-     * the comparison that stays fair.
+     * bound.
+     *
+     * santa-source.mp4 is the `wan-ref` output 20260913-041915 (Sahar as
+     * Santa) trimmed to exactly 15.00s — the vendor returned 15.02s, which
+     * fails the 15s cap by a rounding error:
+     *
+     *   ffmpeg -i out/20260913-041915-wan-ref.mp4 -t 15 \
+     *          -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p \
+     *          -c:a aac -b:a 192k santa-source.mp4
+     *
+     * This is the full loop: an authored clip becomes the template, and a
+     * second person's sheet edits it.
      */
-    source: "source720.mp4",
+    source: "santa-source.mp4",
 
     /**
      * Sent as `reference_image_urls`, cited in the prompt as Image 1..N in
@@ -327,10 +332,10 @@ const CONFIG: SpikeConfig = {
      * a "same but slightly different" reference shifts the identity.
      */
     references: [
-      "out/20260913-034356-sheet-face.png",
-      "out/20260913-034356-sheet-front.png",
-      "out/20260913-034356-sheet-side.png",
-      "out/20260913-034356-sheet-back.png",
+      "out/20260913-204118-sheet-face.png",
+      "out/20260913-204118-sheet-front.png",
+      "out/20260913-204118-sheet-side.png",
+      "out/20260913-204118-sheet-back.png",
     ],
 
     /**
