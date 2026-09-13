@@ -19,10 +19,14 @@ the situation and the performance, never in who the person is.
 
 ## Format (fixed)
 
-- One continuous take. No cuts, no "cut to", no montage.
+- One scene, one to three shots. A cut is allowed between beats — each shot
+  is its own beat with its own camera — but no montage and no second
+  location. Everything happens in one place in real time.
 - 9:16 portrait. 10–15 seconds, whole seconds only — the API takes an integer.
-- Silent from the model: licensed audio and on-screen names are added later by
-  FFmpeg. Never ask the model for text, captions, titles, subtitles or logos.
+- The model generates the sound: ambient, effects, and up to **two short
+  spoken lines** (five words or fewer each). Licensed music and on-screen
+  names are still added later by FFmpeg. Never ask the model for text,
+  captions, titles, subtitles or logos.
 - 720p at authoring; 1080p is a rerender, not a redesign.
 
 ## Dramaturgy — the six things a clip must have
@@ -34,9 +38,10 @@ the situation and the performance, never in who the person is.
 3. **Escalation.** The premise gets worse, bigger or faster at least twice.
 4. **A turn in the last two seconds.** A reversal, a payoff, a look to camera.
    The clip ends on the turn, not after it.
-5. **Physical comedy or physical spectacle, not dialogue.** The model is
-   silent and the customer's face will not lip-sync. Let bodies, props and
-   the environment do the work.
+5. **Physical comedy or physical spectacle first.** Bodies, props and the
+   environment carry the joke; it must still land with the sound off. Lines
+   are a garnish: at most two, five words or fewer each, written in quotes
+   inside the beat they belong to, with the mouth moving on the words.
 6. **The customer wins.** They can be embarrassed, but they end up charming.
    Nobody pays to look pathetic.
 
@@ -74,10 +79,13 @@ props. It contains **no people** — the placeholder character comes from
 `generate.txt`, and a person in the plate fights that. Portrait, 9:16-ish,
 the whole playable space visible.
 
-The plate is cited only in `generate.txt` (as `Image 1`) and scoped:
-"Image 1 is the location. Use it for the building, the dressing, the light
-and the layout, not for any person." It is never sent with `edit.txt` —
-by then the place is in Video 1.
+The plate is cited only in `generate.txt` (as `Image 1`) and scoped as a
+**place, not a shot**: "Image 1 is the location — its architecture,
+dressing and light. Do not copy its framing or viewpoint; the camera moves
+through this space, not around this picture. It contains no person." At
+least one beat puts the camera somewhere the plate could not have been
+taken from, so the clip is a scene in the room and not the still animated.
+The plate is never sent with `edit.txt` — by then the place is in Video 1.
 
 ## Camera
 
@@ -92,7 +100,11 @@ Name the shot and the move, in this vocabulary and no other:
   GoPro, security-camera, drone or screen-recording perspectives.
 
 One camera, one move at a time. A move that changes mid-clip is written as
-its own beat.
+its own beat. **The camera is alive:** at least two different moves across
+the clip, and handheld or tracking is the default — "static" is a choice
+you justify, not a habit. A cut between beats is allowed (up to three shots
+in total); write the new shot's size, height and move in that beat, and
+keep the geography obvious so the viewer never wonders where they are.
 
 ## Realism
 
@@ -115,6 +127,15 @@ Write timing as beats with timestamps that sum to the duration:
 Three to five beats. Under twenty words of action per beat. The camera is
 named in every beat, even when it is "static, unchanged".
 
+**Effects are caused, not scheduled.** A puff, splash, flash or crash is
+written in the same sentence as the action that triggers it, trigger first:
+"his fingers snap and the ash erupts from the firebox" — never as its own
+sentence, never with its own timestamp. One effect per beat at most, and
+the action that triggers it gets at least two seconds of its own.
+
+**Lines** go inside the beat, in double quotes, after the action that
+prompts them: `… freezes, and says "Oops."` The mouth moves on the words.
+
 ## What a prompt is allowed to say — Wan 3.0 on fal
 
 - References are cited positionally: `Image 1`, `Video 1`. No `@`.
@@ -125,6 +146,10 @@ named in every beat, even when it is "static, unchanged".
   once at the end — a rewrite keeps what it sees twice.
 - Duration is an integer field, not prose. Aspect ratio is a field. Do not
   write "13 seconds · 9:16 · 720p" in the prompt.
+- Audio is a field (`CONFIG.wan.audio: true`). Lines are written in the
+  prompt in double quotes, inside the beat, as `he says "Oops."`; the prompt
+  says the mouth moves on the words and names what else is heard (the
+  ambient, the effects). Nothing about music.
 
 ### Two prompts per idea, three when the location needs a plate
 
@@ -171,14 +196,19 @@ returns this list, ticked, with its output.
 - [ ] Exactly one replaceable character; every character has slot, role,
       position, full wardrobe, props with hand
 - [ ] Duration is a whole number 10–15 and the beats sum to it
-- [ ] 3–5 beats, camera named in each, one move per beat
+- [ ] 3–5 beats, camera named in each, one move per beat, at least two
+      different moves across the clip, at most three shots
 - [ ] Hook ≤ 1.5s, escalation ×2, turn in the last 2s
-- [ ] No dialogue-dependent joke, no on-screen text requested
+- [ ] Every effect is in the same sentence as its trigger, trigger first;
+      one effect per beat; the triggering action has ≥ 2s
+- [ ] The joke lands with the sound off; at most two lines, ≤ 5 words each,
+      in quotes inside a beat; no on-screen text requested
 - [ ] `edit.txt` opens with the preamble, says `Edit Video 1.`, states what
       character 1 inherits, ends with "Change nothing else in Video 1."
 - [ ] Citations are `Image N` / `Video 1`, never `@`
 - [ ] No reference image described; no scene inventory beyond the character
 - [ ] No "13 seconds · 9:16 · 720p" style header — those are API fields
 - [ ] If the story asks for a location plate: `location.txt` exists, has no
-      people in it, and `generate.txt` scopes it as `Image 1`; `edit.txt`
-      does not mention it
+      people in it, `generate.txt` scopes it as `Image 1` as a place not a
+      shot, at least one beat is off the plate's axis; `edit.txt` does not
+      mention it

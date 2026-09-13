@@ -44,6 +44,7 @@ Relay, in this order and nothing else:
   duration: <integer>,
   referenceOnlyDuration: <same integer>,
   aspectRatio: "9:16",
+  audio: true,
   editPromptFile: "studio/ideas/<slug>/edit.txt",
   referencePromptFile: "studio/ideas/<slug>/generate.txt",
   // CONFIG.location — only with a plate
@@ -52,7 +53,7 @@ Relay, in this order and nothing else:
 
 - The run order, as a numbered list, only the steps that apply:
   1. `-- location` (plate only) → put the PNG in `CONFIG.wan.referenceOnlyImages`
-  2. `-- wan-ref` → the source clip; move it into `fixtures/` and set `CONFIG.wan.source`
+  2. `-- wan-ref` → the source clip; set `CONFIG.wan.source: "out/<file>.mp4"` (resolves from `fixtures/`)
   3. `-- sheet,sheet-split` → put the four panels in `CONFIG.wan.references`
   4. `-- wan` → the edit
 

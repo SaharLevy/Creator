@@ -49,8 +49,9 @@ performance, the realism, and the exclusions as plain sentences.
 Shape (the first block only when there is a plate):
 
 ```
-Image 1 is the location. Use it for the building, the dressing, the light
-and the layout. It contains no person; do not take any person from it.
+Image 1 is the location — its architecture, dressing and light. Do not
+copy its framing or viewpoint; the camera moves through this space, not
+around this picture. It contains no person; do not take any person from it.
 
 <One-sentence premise, the way FILMCRAFT's logline reads.>
 
@@ -62,14 +63,21 @@ LOCATION
 beats need that a still cannot show (what is sticky, what moves)>
 
 CAMERA
-<physical human-operated camera, the shot size and height, the one move; shallow/deep>
+<physical human-operated camera; how many shots; each shot's size, height
+and move; shallow/deep. "Cut to" is allowed only where the story cuts.>
 
 BEATS
-0:00–0:0X — <action>. Camera: <move>.
+0:00–0:0X — <action, effects trigger-first in the same sentence, lines in
+double quotes after the action that prompts them>. Camera: <move>.
 …
 
 PERFORMANCE
-<from story.md>
+<from story.md — including how the lines are said and that the mouth moves
+on the words>
+
+SOUND
+<from story.md's Sound section: the room tone, the effects the beats
+produce, the lines. No music.>
 
 REALISM
 <from story.md's realism notes, as positive sentences>
@@ -93,7 +101,9 @@ the four sheet-split panels as Image 1–4. Shape, in this order:
 3. **What they inherit from Video 1**: the full wardrobe as written in the
    character table, every prop and its hand, their position, and "the same
    performance beat for beat — the same expressions at the same moments,
-   the same head turns, the same gaze, the same hand movements".
+   the same head turns, the same gaze, the same hand movements". If the
+   story has lines: "the same lines at the same moments, in a voice that
+   fits the person in the images, the mouth moving on the words".
 4. **What stays**: "Everything else — the location, the camera, the timing,
    the lighting, every other character — is exactly as in Video 1."
 5. **The beats**, with timestamps as in the story, each phrased as "as in
@@ -117,6 +127,7 @@ Write the files to `studio/ideas/<slug>/`. Set `status: prompts` in
 - the CONFIG values the spike needs:
   - `CONFIG.wan.duration` (the integer) and `referenceOnlyDuration` (same)
   - `CONFIG.wan.aspectRatio: "9:16"`
+  - `CONFIG.wan.audio: true`
   - `CONFIG.wan.editPromptFile: "studio/ideas/<slug>/edit.txt"`
   - `CONFIG.wan.referencePromptFile: "studio/ideas/<slug>/generate.txt"`
   - with a plate: `CONFIG.location.promptFile: "studio/ideas/<slug>/location.txt"`,

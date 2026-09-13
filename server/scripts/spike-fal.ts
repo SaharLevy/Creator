@@ -48,7 +48,7 @@ import { ApiError, ValidationError, fal } from "@fal-ai/client";
  * Order is the experiment. `pair` sends these as written, `swap` sends them
  * reversed, and nothing else differs between those two calls.
  */
-const SHEET_PATHS: readonly string[] = ["out/saharSheet.png"];
+const SHEET_PATHS: readonly string[] = [];
 
 /**
  * Widened on purpose — with `as const` the compiler pins `photos` to a
@@ -280,7 +280,7 @@ const CONFIG: SpikeConfig = {
      * one as studio/ideas/<slug>/location.txt when the story needs a
      * specific place; a `/` in the name resolves from the repo root.
      */
-    promptFile: "studio/ideas/honey-floor/location.txt",
+    promptFile: "studio/ideas/santa-fireplace-oops/location.txt",
 
     /**
      * Portrait, because the clip is 9:16. 1024x1536 is the closest size
@@ -326,7 +326,12 @@ const CONFIG: SpikeConfig = {
      * set works, keep the exact same files for every later call — swapping in
      * a "same but slightly different" reference shifts the identity.
      */
-    references: ["sahar1.JPG", "sahar2.JPG", "sahar3.JPG"],
+    references: [
+      "out/20260913-034356-sheet-face.png",
+      "out/20260913-034356-sheet-front.png",
+      "out/20260913-034356-sheet-side.png",
+      "out/20260913-034356-sheet-back.png",
+    ],
 
     /**
      * References for `wan-ref` only — the AUTHORING call, where there is no
@@ -340,7 +345,13 @@ const CONFIG: SpikeConfig = {
      * generation, which is also fine. Nobody's face belongs here: the
      * source clip has a placeholder person in it on purpose.
      */
-    referenceOnlyImages: [],
+    referenceOnlyImages: [
+      "out/20260913-041710-location.png",
+      "out/20260913-034356-sheet-face.png",
+      "out/20260913-034356-sheet-front.png",
+      "out/20260913-034356-sheet-side.png",
+      "out/20260913-034356-sheet-back.png",
+    ],
 
     /**
      * Same schema at two prices. Standard $0.05 / $0.10 / $0.20 per second
@@ -360,23 +371,28 @@ const CONFIG: SpikeConfig = {
      * thing that makes every overlay timing downstream wrong, so it is here
      * for experiments only.
      */
-    duration: "match-source",
+    duration: 15,
 
     /**
      * For the `wan-ref` test, which has no source to match. Integer 2-30, or
-     * null for smart duration. 6 keeps it comparable with the edit runs.
+     * null for smart duration. Same integer as `duration` so the authored
+     * clip and its edit are the length the story was timed to.
      */
-    referenceOnlyDuration: 6,
+    referenceOnlyDuration: 15,
 
     /**
      * `adaptive` lets the model pick. With a reference video that follows the
      * clip; with images only it is a guess, so set 9:16 explicitly if the
      * `wan-ref` output comes back landscape.
      */
-    aspectRatio: "adaptive",
+    aspectRatio: "9:16",
 
-    /** Vendor default is true. FFmpeg lays licensed audio later. */
-    audio: false,
+    /**
+     * On since 2026-09-13: FILMCRAFT now allows two short spoken lines and
+     * the model's own ambient and effects. FFmpeg still lays licensed music
+     * later; how the two tracks mix is undecided.
+     */
+    audio: true,
 
     /**
      * The vendor rewrites the prompt before generation and says turning that
@@ -399,10 +415,10 @@ const CONFIG: SpikeConfig = {
      * The Seedance and Kling prompts do not port unchanged, so Wan gets its
      * own files.
      */
-    editPromptFile: "edit-cockpit-wan.txt",
+    editPromptFile: "studio/ideas/santa-fireplace-oops/edit.txt",
 
     /** The images-only variant. No Video 1 exists, so it describes the scene. */
-    referencePromptFile: "generate-cockpit-wan.txt",
+    referencePromptFile: "studio/ideas/santa-fireplace-oops/generate.txt",
   },
 };
 
@@ -998,7 +1014,9 @@ function checkImageSize(size: SpikeConfig["image"]["imageSize"]): string {
 }
 
 /** The same idea as checkImageSize, against Seedream's narrower bounds. */
-function checkSeedreamImageSize(size: SpikeConfig["image"]["imageSize"]): string {
+function checkSeedreamImageSize(
+  size: SpikeConfig["image"]["imageSize"],
+): string {
   if (typeof size === "string") {
     return `"${size}" (preset — Seedream's own, e.g. auto_2K)`;
   }
@@ -1219,8 +1237,12 @@ function parseTests(): Test[] {
   const raw = flag !== undefined ? flag.slice("--test=".length) : positional;
   if (raw === undefined) usage();
 
+  /**
+   * Commas or whitespace. PowerShell parses `sheet,sheet-split` as an array
+   * and npm hands it back as one word, "sheet sheet-split".
+   */
   const names = raw
-    .split(",")
+    .split(/[\s,]+/)
     .map((s) => s.trim())
     .filter((s) => s !== "");
 
@@ -1488,7 +1510,6 @@ async function preflight(tests: Test[]): Promise<Plan> {
         ].join("\n"),
       );
     }
-
   }
 
   if (needsSource) {
@@ -1621,7 +1642,9 @@ async function preflight(tests: Test[]): Promise<Plan> {
      * in use today is caught today.
      */
     if (needsWanSource && CONFIG.wan.references.length === 0) {
-      die("CONFIG.wan.references is empty. Name at least one file in fixtures/.");
+      die(
+        "CONFIG.wan.references is empty. Name at least one file in fixtures/.",
+      );
     }
     for (const [name, list] of [
       ["references", CONFIG.wan.references],
@@ -1744,7 +1767,9 @@ async function preflight(tests: Test[]): Promise<Plan> {
   }
   if (needsWan) {
     const rate = WAN_PRICE_PER_SECOND[CONFIG.wan.tier][CONFIG.wan.resolution];
-    console.log(`  wan:       ${CONFIG.wan.tier} ${CONFIG.wan.resolution}, $${rate}/s`);
+    console.log(
+      `  wan:       ${CONFIG.wan.tier} ${CONFIG.wan.resolution}, $${rate}/s`,
+    );
     if (needsWanSource) {
       console.log(`  wan refs:  ${CONFIG.wan.references.join(", ")}`);
     }
@@ -2011,7 +2036,9 @@ async function runSheetSplit(sheet: string): Promise<string[]> {
       ],
       { stdio: "inherit" },
     );
-    console.log(`  Image ${index + 1}  ${panel.padEnd(5)}  ${basename(artifact)}`);
+    console.log(
+      `  Image ${index + 1}  ${panel.padEnd(5)}  ${basename(artifact)}`,
+    );
     artifacts.push(artifact);
   }
 
@@ -2139,7 +2166,9 @@ async function runLocation(plan: Plan): Promise<string> {
       vendorResponse: result.data,
     });
 
-    console.log("\n  Put it in CONFIG.wan.referenceOnlyImages and run wan-ref.");
+    console.log(
+      "\n  Put it in CONFIG.wan.referenceOnlyImages and run wan-ref.",
+    );
     console.log("  Look at it first — a plate with a person in it will fight");
     console.log("  the placeholder character generate.txt describes.");
 
@@ -2514,7 +2543,9 @@ async function runKlingCall(plan: Plan): Promise<void> {
     : [reference as string];
 
   console.log(`\n${"=".repeat(72)}`);
-  console.log(`TEST: kling — ${tier} tier, ${useElements ? "@Element1" : "@Image1"}`);
+  console.log(
+    `TEST: kling — ${tier} tier, ${useElements ? "@Element1" : "@Image1"}`,
+  );
   console.log(`  endpoint:  ${endpoint}`);
   if (useElements) {
     console.log(`  frontal:   ${basename(plan.klingFrontalPath ?? "")}`);
@@ -2636,7 +2667,9 @@ async function runKlingCall(plan: Plan): Promise<void> {
     if (drift > 0.1) {
       console.log("");
       console.log(`  NOTE: durations differ by ${drift.toFixed(2)}s.`);
-      console.log("  In the real pipeline this is a duration_mismatch failure.");
+      console.log(
+        "  In the real pipeline this is a duration_mismatch failure.",
+      );
     }
 
     console.log("");
@@ -2665,7 +2698,9 @@ async function runKlingCall(plan: Plan): Promise<void> {
     });
   } catch (err) {
     const refused = isRefusal(err);
-    console.error(`\nTEST kling: FAIL${refused ? " — moderation refusal" : ""}`);
+    console.error(
+      `\nTEST kling: FAIL${refused ? " — moderation refusal" : ""}`,
+    );
     if (refused) {
       console.error("");
       console.error("  Kling refuses the same likeness Seedance did. That");
@@ -2767,7 +2802,9 @@ async function runWanCall(test: WanTest, plan: Plan): Promise<void> {
 
   console.log(`\n${"=".repeat(72)}`);
   if (withSource) {
-    console.log(`TEST: wan — ${tier} ${CONFIG.wan.resolution}, edit of Video 1`);
+    console.log(
+      `TEST: wan — ${tier} ${CONFIG.wan.resolution}, edit of Video 1`,
+    );
   } else {
     console.log(
       `TEST: wan-ref — ${tier} ${CONFIG.wan.resolution}, references only, no source`,
@@ -2828,7 +2865,9 @@ async function runWanCall(test: WanTest, plan: Plan): Promise<void> {
         type: "video/mp4",
       });
       const sourceUrl = await fal.storage.upload(sourceBlob);
-      console.log(`  uploaded ${basename(sourcePath as string)} -> ${sourceUrl}`);
+      console.log(
+        `  uploaded ${basename(sourcePath as string)} -> ${sourceUrl}`,
+      );
       input["reference_video_urls"] = [sourceUrl];
     }
 
@@ -2955,7 +2994,9 @@ async function runWanCall(test: WanTest, plan: Plan): Promise<void> {
     });
   } catch (err) {
     const refused = isRefusal(err);
-    console.error(`\nTEST ${test}: FAIL${refused ? " — moderation refusal" : ""}`);
+    console.error(
+      `\nTEST ${test}: FAIL${refused ? " — moderation refusal" : ""}`,
+    );
     if (refused) {
       console.error("");
       console.error("  Wan refuses the likeness Kling accepted. Read the");
