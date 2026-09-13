@@ -153,7 +153,7 @@ A throwaway script run from your terminal. If the edit model can't hold identity
 
 Same output, now durable, resumable and safe to run concurrently. Still no UI.
 
-- [ ] Repo: `Stealth/` with `client/`, `server/`, `shared/` as npm workspaces. Server has two entrypoints — `index.ts` (HTTP) and `worker.ts` (queue) — one image, two start commands
+- [ ] Repo: `CreatorApp/` with `client/`, `server/`, `shared/` as npm workspaces. Server has two entrypoints — `index.ts` (HTTP) and `worker.ts` (queue) — one image, two start commands
 - [ ] Docker Compose, five services: client, server, worker, mongo, redis. Redis needs `--maxmemory-policy noeviction` or BullMQ silently fails jobs. Extend this later for CI/CD and cloud
 - [ ] `shared/` package: Zod schemas per model, describing the *API response* shape (`_id` and dates as strings). Client and server both import it. No vendor code in here — the client sees this package
 - [ ] **Write the `VideoProvider` interface before the first vendor call.** One concrete adapter now, the second written and tested before launch. Only `server/src/video/` imports a vendor SDK — nothing else, ever

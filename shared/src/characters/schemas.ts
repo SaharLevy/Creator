@@ -1,12 +1,12 @@
-import { z } from 'zod';
-import { isoDateString, nullableIsoDateString, objectIdString } from '../common/schemas.js';
+import { z } from "zod";
+import { isoDateString, nullableIsoDateString, objectIdString } from "../common/schemas.js";
 
 /**
  * Sheet generation is a paid, slow, asynchronous call, so a character is not
  * usable until it lands. `rejected` is the image model refusing the source
  * photos — a different conversation with the user than `failed`.
  */
-export const characterStatusSchema = z.enum(['pending', 'ready', 'rejected', 'failed']);
+export const characterStatusSchema = z.enum(["pending", "ready", "rejected", "failed"]);
 export type CharacterStatus = z.infer<typeof characterStatusSchema>;
 
 /**

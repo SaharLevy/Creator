@@ -1,14 +1,14 @@
-import { z } from 'zod';
-import { isoDateString, objectIdString, storageKeySchema } from '../common/schemas.js';
+import { z } from "zod";
+import { isoDateString, objectIdString, storageKeySchema } from "../common/schemas.js";
 
-export const assetKindSchema = z.enum(['face', 'fullBody', 'object', 'scene']);
+export const assetKindSchema = z.enum(["face", "fullBody", "object", "scene"]);
 export type AssetKind = z.infer<typeof assetKindSchema>;
 
 /** Filled in from Rekognition's yaw reading, so a spread of angles can be checked. */
-export const assetAngleSchema = z.enum(['front', 'semiProfile', 'profile', 'couple']);
+export const assetAngleSchema = z.enum(["front", "semiProfile", "profile", "couple"]);
 export type AssetAngle = z.infer<typeof assetAngleSchema>;
 
-export const moderationStatusSchema = z.enum(['pending', 'ok', 'blocked']);
+export const moderationStatusSchema = z.enum(["pending", "ok", "blocked"]);
 export type ModerationStatus = z.infer<typeof moderationStatusSchema>;
 
 /** Stored rather than recalculated, so the UI can still say *why* a photo failed months later. */
@@ -43,7 +43,7 @@ export type Asset = z.infer<typeof assetSchema>;
  */
 export const uploadUrlBodySchema = z.object({
   filename: z.string().min(1),
-  contentType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  contentType: z.enum(["image/jpeg", "image/png", "image/webp"]),
   kind: assetKindSchema,
 });
 export type UploadUrlBody = z.infer<typeof uploadUrlBodySchema>;

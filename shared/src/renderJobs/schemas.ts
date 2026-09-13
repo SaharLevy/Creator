@@ -1,18 +1,18 @@
-import { z } from 'zod';
-import { isoDateString, nullableIsoDateString, objectIdString } from '../common/schemas.js';
+import { z } from "zod";
+import { isoDateString, nullableIsoDateString, objectIdString } from "../common/schemas.js";
 
 /** A sheet job and a render job cost different amounts and fail differently. */
-export const renderJobKindSchema = z.enum(['sheet', 'render']);
+export const renderJobKindSchema = z.enum(["sheet", "render"]);
 export type RenderJobKind = z.infer<typeof renderJobKindSchema>;
 
 /** Mirrors the vendor's own terminal states, so a webhook maps across with no translation layer. */
 export const renderJobStatusSchema = z.enum([
-  'queued',
-  'processing',
-  'completed',
-  'failed',
-  'nsfw',
-  'canceled',
+  "queued",
+  "processing",
+  "completed",
+  "failed",
+  "nsfw",
+  "canceled",
 ]);
 export type RenderJobStatus = z.infer<typeof renderJobStatusSchema>;
 
@@ -23,13 +23,13 @@ export type RenderJobStatus = z.infer<typeof renderJobStatusSchema>;
  * "failed" makes all three a support email.
  */
 export const failureCodeSchema = z.enum([
-  'nsfw',
-  'vendor_failed',
-  'vendor_timeout',
-  'asset_missing',
-  'ffmpeg_error',
-  'insufficient_credits',
-  'duration_mismatch',
+  "nsfw",
+  "vendor_failed",
+  "vendor_timeout",
+  "asset_missing",
+  "ffmpeg_error",
+  "insufficient_credits",
+  "duration_mismatch",
 ]);
 export type FailureCode = z.infer<typeof failureCodeSchema>;
 

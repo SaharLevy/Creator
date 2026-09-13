@@ -24,7 +24,7 @@ RUN npm install
 COPY shared/ shared/
 COPY server/ server/
 
-RUN npm run --workspace @stealth/shared build
+RUN npm run --workspace @creator/shared build
 
 EXPOSE 4000
-CMD ["npm", "run", "--workspace", "@stealth/server", "dev"]
+CMD ["npm", "run", "--workspace", "@creator/server", "dev"]

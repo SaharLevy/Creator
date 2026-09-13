@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from "zod";
 
 /**
  * Building blocks shared by every model.
@@ -8,21 +8,27 @@ import { z } from 'zod';
  * The Mongoose schemas in `server/src/<model>/model.ts` are written separately.
  */
 
-export const objectIdString = z.string().regex(/^[0-9a-f]{24}$/, 'expected an ObjectId string');
+export const objectIdString = z.string().regex(/^[0-9a-f]{24}$/, "expected an ObjectId string");
 
 export const isoDateString = z.iso.datetime();
 
 export const nullableIsoDateString = isoDateString.nullable();
 
 /** Enum'd so `'Wedding'`, `'weddings'` and `'wedding '` cannot break the gallery filter. */
-export const occasionSchema = z.enum(['wedding', 'engagement', 'anniversary', 'birthday']);
+export const occasionSchema = z.enum(["wedding", "engagement", "anniversary", "birthday"]);
 export type Occasion = z.infer<typeof occasionSchema>;
 
 /** A storage path, never a URL. Links are built at the point of use. */
 export const storageKeySchema = z.string().min(1);
 
+/**
+ * What every non-2xx response looks like. `code` is the stable string the
+ * client switches on (`insufficient_credits`); `message` is for humans and
+ * may change. `details` is one line per failed field on a 400.
+ */
 export const errorResponseSchema = z.object({
   message: z.string(),
-  code: z.string().optional(),
+  code: z.string(),
+  details: z.array(z.string()).optional(),
 });
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;

@@ -1,10 +1,15 @@
-import { z } from 'zod';
-import { isoDateString, objectIdString, occasionSchema, storageKeySchema } from '../common/schemas.js';
+import { z } from "zod";
+import {
+  isoDateString,
+  objectIdString,
+  occasionSchema,
+  storageKeySchema,
+} from "../common/schemas.js";
 
-export const templateStatusSchema = z.enum(['draft', 'live', 'retired']);
+export const templateStatusSchema = z.enum(["draft", "live", "retired"]);
 export type TemplateStatus = z.infer<typeof templateStatusSchema>;
 
-export const resolutionSchema = z.enum(['480p', '720p', '1080p']);
+export const resolutionSchema = z.enum(["480p", "720p", "1080p"]);
 export type Resolution = z.infer<typeof resolutionSchema>;
 
 /**
@@ -13,10 +18,10 @@ export type Resolution = z.infer<typeof resolutionSchema>;
  * model renders, so changing it costs a render. This flag drives the price,
  * the UI warning and the 409 on `PATCH /projects/:id/overlay`.
  */
-export const fieldKindSchema = z.enum(['overlay', 'diegetic']);
+export const fieldKindSchema = z.enum(["overlay", "diegetic"]);
 export type FieldKind = z.infer<typeof fieldKindSchema>;
 
-export const fieldInputTypeSchema = z.enum(['text', 'date']);
+export const fieldInputTypeSchema = z.enum(["text", "date"]);
 export type FieldInputType = z.infer<typeof fieldInputTypeSchema>;
 
 /**

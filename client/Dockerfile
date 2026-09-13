@@ -1,4 +1,4 @@
-# Build context is the repo root — the client imports @stealth/shared, and npm
+# Build context is the repo root — the client imports @creator/shared, and npm
 # resolves the whole workspace tree at once.
 # Development target; the production build is served as static files later.
 FROM node:24-bookworm-slim
@@ -14,7 +14,7 @@ RUN npm install
 COPY shared/ shared/
 COPY client/ client/
 
-RUN npm run --workspace @stealth/shared build
+RUN npm run --workspace @creator/shared build
 
 EXPOSE 5173
-CMD ["npm", "run", "--workspace", "@stealth/client", "dev"]
+CMD ["npm", "run", "--workspace", "@creator/client", "dev"]

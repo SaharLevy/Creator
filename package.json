@@ -1,5 +1,19 @@
 {
-  "name": "stealth",
+  "name": "creator",
   "private": true,
-  "workspaces": ["client", "server", "shared"]
+  "workspaces": [
+    "client",
+    "server",
+    "shared"
+  ],
+  "scripts": {
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "check": "biome check --write .",
+    "typecheck": "npm run build -w shared && npm run typecheck -w server",
+    "test": "npm test -w server"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.5.13"
+  }
 }

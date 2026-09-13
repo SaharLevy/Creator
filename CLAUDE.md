@@ -1,4 +1,4 @@
-# Stealth
+# Creator
 
 AI-personalised video templates. Users pick cinematic footage, put their own
 faces in it, and share one link. Credits-based pricing.
@@ -32,9 +32,12 @@ CreatorApp/
     src/
       index.ts           HTTP entrypoint
       worker.ts          queue entrypoint — same codebase
-      utils/             validate.ts, customErrors.ts, validators.ts
+      config/            db.ts
+      utils/             validate.ts, errorHandler.ts, customErrors.ts, validators.ts
+      test/              mongo.ts — in-memory MongoDB for tests
       video/             VideoProvider + adapters (server only)
-      <model>/           one folder per model
+      storage/           Storage interface + adapters (R2 in prod, disk in dev)
+      <model>/           one folder per model, tests beside the code
   studio/                template authoring — FILMCRAFT.md rules, ideas/<slug>/
                          (idea → story → prompts via /idea and /produce)
 ```
@@ -65,6 +68,31 @@ Six files per model: `router.ts` `manager.ts` `repo.ts` `model.ts` `types.ts`
 - `shared/` describes the **API response shape, not the Mongo document** —
   `_id` and dates are `z.string()` there. The Mongoose schema stays separate
   and is not generated from it. Two definitions, deliberately.
+- Router exports are feature-prefixed: `templatesRouter`, never a bare
+  `Router` — it collides with Express's import.
+- Errors go out as `{ message, code, details? }` (`errorResponseSchema` in
+  shared). `code` is a stable machine string the client switches on. Every
+  custom error class carries one; `errorHandler` hides anything that isn't a
+  `CustomError` behind a generic 500.
+- `objectIdString` and enums come from `@creator/shared`. `utils/validators.ts`
+  is for server-only schemas (pagination, etc.).
+- `types.ts` per slice: `InferSchemaType<typeof schema>` for the document,
+  re-export the API type from shared. Never `Partial<InstanceType<typeof Model>>`.
+- Comments: one JSDoc block above the declaration. No `//` lines between the
+  fields of a schema or config literal.
+
+## Tooling
+
+- **Biome** lints and formats: double quotes, semicolons, 100 columns, es5
+  trailing commas. `npm run check` from the root fixes what it can.
+  `server/scripts/` is excluded — throwaway spike code.
+- **tsx** runs the server in dev (`npm run dev -w server`, `dev:worker`).
+  `tsc -p tsconfig.build.json` builds for the image.
+- **Jest** in ESM mode with swc. Tests sit beside the code as `*.test.ts`.
+  `npm test -w server`. Import `jest` from `@jest/globals` for spies.
+  `src/test/mongo.ts` gives an in-memory MongoDB per test file.
+- Every slice ships with its tests. After a slice: the `tester` agent writes
+  them, then the `reviewer` agent reads slice and tests together.
 
 ## Rules that are easy to break
 

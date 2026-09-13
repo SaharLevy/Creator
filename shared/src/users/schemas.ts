@@ -1,5 +1,5 @@
-import { z } from 'zod';
-import { isoDateString, nullableIsoDateString, objectIdString } from '../common/schemas.js';
+import { z } from "zod";
+import { isoDateString, nullableIsoDateString, objectIdString } from "../common/schemas.js";
 
 /**
  * The account. No `passwordHash` field exists here on purpose — the client

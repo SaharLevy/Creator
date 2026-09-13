@@ -1,11 +1,11 @@
-import { z } from 'zod';
-import { isoDateString, objectIdString } from '../common/schemas.js';
-import { failureCodeSchema } from '../renderJobs/schemas.js';
+import { z } from "zod";
+import { isoDateString, objectIdString } from "../common/schemas.js";
+import { failureCodeSchema } from "../renderJobs/schemas.js";
 
-export const projectStatusSchema = z.enum(['draft', 'rendering', 'complete', 'failed']);
+export const projectStatusSchema = z.enum(["draft", "rendering", "complete", "failed"]);
 export type ProjectStatus = z.infer<typeof projectStatusSchema>;
 
-export const overlayPositionSchema = z.enum(['upper-third', 'centre', 'lower-third']);
+export const overlayPositionSchema = z.enum(["upper-third", "centre", "lower-third"]);
 export type OverlayPosition = z.infer<typeof overlayPositionSchema>;
 
 /**

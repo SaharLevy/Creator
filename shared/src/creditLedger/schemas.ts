@@ -1,7 +1,7 @@
-import { z } from 'zod';
-import { isoDateString, objectIdString } from '../common/schemas.js';
+import { z } from "zod";
+import { isoDateString, objectIdString } from "../common/schemas.js";
 
-export const ledgerReasonSchema = z.enum(['purchase', 'render', 'refund', 'grant']);
+export const ledgerReasonSchema = z.enum(["purchase", "render", "refund", "grant"]);
 export type LedgerReason = z.infer<typeof ledgerReasonSchema>;
 
 /**
