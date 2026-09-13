@@ -17,12 +17,13 @@ Read CLAUDE.md first; it has the conventions and is more current than this file.
   `model.ts` `types.ts` `validation.ts`. Models without routes have no router.
 - `server/src/utils/` — `validate.ts` wraps handlers, `errorHandler.ts` shapes
   errors as `{ message, code, details? }`, `customErrors.ts` is what routers throw.
-- `server/src/test/mongo.ts` — `useMongo()` starts an in-memory MongoDB for the
+- `server/test/setup/mongo.ts` — `useMongo()` starts an in-memory MongoDB for the
   file and empties every collection between tests.
 - `server/src/video/` and `server/src/storage/` — adapters behind interfaces.
   Each has a fake (`fake.ts`) — tests use the fake, never the real one.
-- Tests sit beside the code: `server/src/<model>/manager.test.ts`. Run with
-  `npm test -w server`; one file with `npm test -w server -- <path>`.
+- Tests live in `server/test/`, mirroring `src/`: `server/test/<model>/manager.test.ts`
+  imports from `../../src/<model>/manager.js`. Never put a test under `src/`.
+  Run with `npm test -w server`; one file with `npm test -w server -- <path>`.
 - Jest runs in ESM. Import `jest` from `@jest/globals` for spies and mocks;
   `describe`/`it`/`expect` are globals. Source imports keep the `.js` extension.
 

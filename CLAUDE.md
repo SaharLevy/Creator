@@ -34,10 +34,10 @@ CreatorApp/
       worker.ts          queue entrypoint — same codebase
       config/            db.ts
       utils/             validate.ts, errorHandler.ts, customErrors.ts, validators.ts
-      test/              mongo.ts — in-memory MongoDB for tests
       video/             VideoProvider + adapters (server only)
       storage/           Storage interface + adapters (R2 in prod, disk in dev)
-      <model>/           one folder per model, tests beside the code
+      <model>/           one folder per model
+    test/                mirrors src/ — setup/mongo.ts, <model>/*.test.ts
   studio/                template authoring — FILMCRAFT.md rules, ideas/<slug>/
                          (idea → story → prompts via /idea and /produce)
 ```
@@ -88,9 +88,9 @@ Six files per model: `router.ts` `manager.ts` `repo.ts` `model.ts` `types.ts`
   `server/scripts/` is excluded — throwaway spike code.
 - **tsx** runs the server in dev (`npm run dev -w server`, `dev:worker`).
   `tsc -p tsconfig.build.json` builds for the image.
-- **Jest** in ESM mode with swc. Tests sit beside the code as `*.test.ts`.
+- **Jest** in ESM mode with swc. Tests live in `server/test/`, mirroring `src/` (`test/<model>/manager.test.ts`).
   `npm test -w server`. Import `jest` from `@jest/globals` for spies.
-  `src/test/mongo.ts` gives an in-memory MongoDB per test file.
+  `test/setup/mongo.ts` gives an in-memory MongoDB per test file.
 - Every slice ships with its tests. After a slice: the `tester` agent writes
   them, then the `reviewer` agent reads slice and tests together.
 

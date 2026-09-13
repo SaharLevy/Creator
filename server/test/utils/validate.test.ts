@@ -3,10 +3,10 @@ import express from "express";
 import { StatusCodes } from "http-status-codes";
 import request from "supertest";
 import { z } from "zod";
-import { NotFoundError } from "./customErrors.js";
-import { errorHandler } from "./errorHandler.js";
-import { validate } from "./validate.js";
-import { emptyObject, paginationQuery } from "./validators.js";
+import { NotFoundError } from "../../src/utils/customErrors.js";
+import { errorHandler } from "../../src/utils/errorHandler.js";
+import { validate } from "../../src/utils/validate.js";
+import { emptyObject, paginationQuery } from "../../src/utils/validators.js";
 
 const app = express();
 app.use(express.json());

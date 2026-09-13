@@ -6,6 +6,5 @@
     "outDir": "dist",
     "types": ["node"]
   },
-  "include": ["src/**/*.ts"],
-  "exclude": ["src/**/*.test.ts", "src/test/**"]
+  "include": ["src/**/*.ts"]
 }
