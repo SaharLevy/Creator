@@ -14,8 +14,19 @@ export const isoDateString = z.iso.datetime();
 
 export const nullableIsoDateString = isoDateString.nullable();
 
-/** Enum'd so `'Wedding'`, `'weddings'` and `'wedding '` cannot break the gallery filter. */
-export const occasionSchema = z.enum(["wedding", "engagement", "anniversary", "birthday"]);
+/**
+ * Enum'd so `'Wedding'`, `'weddings'` and `'wedding '` cannot break the
+ * gallery filter. `fun` is for templates that are just a scene worth being
+ * in — the honey floor — with no occasion behind them.
+ */
+export const occasionSchema = z.enum([
+  "christmas",
+  "birthday",
+  "wedding",
+  "engagement",
+  "anniversary",
+  "fun",
+]);
 export type Occasion = z.infer<typeof occasionSchema>;
 
 /** A storage path, never a URL. Links are built at the point of use. */

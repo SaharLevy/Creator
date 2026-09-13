@@ -10,25 +10,31 @@ Companion to the draw.io file. The diagrams say what; this says why, so future-y
 
 Read this first — every schema decision below follows from it.
 
-**You author the footage.** Before any user sees a template, you generate a finished video yourself: a couple on a cliff at golden hour, a newspaper on a beach towel. That file is the template. It is real footage with real people in it.
+**You author the footage, once, in `studio/`.** An idea (`/idea`) becomes a story with timed beats, camera and performance (`storyteller`), which becomes two prompts (`wan-prompter`): `generate.txt` authors the clip and `edit.txt` is what a customer's render sends. A location plate — one gpt-image-2.5 still of the room — goes in as Image 1 so the clip is built around a place you chose. Wan 3.0 renders the clip with a *placeholder* person in it: Santa, a construction worker. Trimmed to whole seconds, that file is the template. Every rule the authoring obeys is in `studio/FILMCRAFT.md`.
 
-**The user's render is an edit of that footage.** They upload photos of themselves. Those photos are turned into a *character sheet* once, at character creation. You then send the source video, the sheet, and an edit prompt to the model. It returns the same scene with them in it. One paid AI call per render.
+**The user's render is an edit of that footage.** They upload photos of themselves. Those become a *character sheet* once, at character creation: one image call, four clean views on white — face, front, side, back — cut into four PNGs. The render sends the source clip as Video 1, the four panels as Image 1–4, and `edit.txt`, which says "Edit Video 1: the man at CENTER is replaced by the person in Image 1–4; everything else exactly as in Video 1". One paid call. The same scene comes back with them in it — same cuts, same lines, same sound.
 
-**The raw photos never reach the video vendor.** Seedance rejects reference images it believes contain a real person, and the filter sits at the model layer — changing vendor does not change it. An AI-generated portrait passes. That is what the sheet is, and it is why the sheet is not optional.
+**The sheet is for consistency, not moderation.** The same four files go into every render of that person, on every template, so identity holds across their whole library. It started life as a workaround — Seedance refused any real face, and an AI-drawn portrait passed — but Wan accepts photos, and the sheet stays because clean, evenly-lit, background-free views produce a better and more repeatable likeness than whatever they uploaded. Raw photos still never go to the video vendor; there is no reason for them to.
 
-**Then FFmpeg draws the text.** Names, date, colour — on top, afterwards, free.
+**Then FFmpeg draws the text.** Names, date, colour — on top, afterwards, free. It also trims the export to the authored length, since Wan returns a frame or two over.
 
 ```
-their photos  →  character sheet     once, at character creation
+studio: idea → story → generate.txt + location plate
+       ↓  wan-ref, one paid call, once per template
+   source.mp4        the template: placeholder person, final cinematography
+
+their photos  →  character sheet → 4 panels     once, at character creation
                       ↓
-source video  +  sheet  +  edit prompt
+source video  +  panels  +  edit.txt
        ↓  (one AI call)
-   master.mp4        their faces, same cinematography
+   master.mp4        their face, same cinematography
        ↓  (ffmpeg, free)
-   export.mp4        + names and date on top
+   export.mp4        + names and date on top, trimmed to length
 ```
 
 Two consequences worth holding on to. Every customer gets *identical* cinematography, because it's literally the same footage — so your gallery sample is a promise, not an approximation. And the model can edit anything in the frame, including a newspaper headline, so in-world text is possible on any template.
+
+**One replaceable character per template** for MVP. Whether Wan maps two sets of panels to the right two people was never tested; `projects.characterIds[]` is an array anyway, so adding it later is a template change, not a schema change.
 
 **The two kinds of text**
 
@@ -60,41 +66,42 @@ Your actual product. Everything else is machinery for running these.
 |---|---|---|
 | slug _[index]_ | `golden-hour-cliffs` | The readable name in the URL. Better than an ObjectId because you'll be reading it in logs and links all day. Unique, and never regenerate it — the title can change, the slug can't. |
 | version _[trap]_ | 1, 2, 3… | Bump it whenever you change the footage or the prompt. It's how you know which recipe an old project was built with, and how you spot "everything broke starting at v3". |
-| occasions[] | `['wedding','engagement']` | An array with an enum, because one template often suits several occasions. The enum stops `"Wedding"`, `"weddings"` and `"wedding "` from creeping in and quietly breaking your gallery filter. Multikey index — Mongo matches inside arrays natively. |
+| occasions[] | `['christmas']`, `['fun']` | An array with an enum, because one template often suits several occasions — and `fun` is for the ones that are just a scene worth being in. The enum stops `"Wedding"`, `"weddings"` and `"wedding "` from creeping in and quietly breaking your gallery filter. Multikey index — Mongo matches inside arrays natively. |
 | sourceVideoKey _[trap]_ | Storage key of your footage | The video every render edits. This is the file that *is* the template. Keep it private — never serve it directly. |
 | previewKey | Storage key of the gallery clip | The same footage, watermarked. What visitors watch. Watermark it once at authoring time, or an unwatermarked gallery is just a free download of your product. |
 | status | `draft \| live \| retired` | Lets you build and test a template in production without it showing in the gallery. `retired` instead of deleting, because old projects still point at it. |
 | costCredits _[money]_ | Price to the user | Resolved once at authoring time from the vendor's published rate, plus markup. Stored on the template, never recomputed at render time. Per-template because both the source and output duration are billed — a 30-second edit costs roughly three times a 10-second one. |
-| fieldSchema[] | The blanks the user fills in | Each template asks for different things — a wedding needs names and a date, a birthday needs a name and an age. Your React form loops over this array and builds itself. One form component, every template, no new code when you add one. |
-| .key | `coupleNames` | Matches the key in the project's `fieldValues`. That's how an answer finds its question. |
+| fieldSchema[] | The blanks the user fills in | Each template asks for different things — a Christmas card wants a name and a year, a birthday wants a name and an age. Your React form loops over this array and builds itself. One form component, every template, no new code when you add one. |
+| .key | `name` | Matches the key in the project's `fieldValues`. That's how an answer finds its question. |
 | .kind _[money]_ | `overlay \| diegetic` | The most important field in the schema. Decides whether editing it is free or costs a render. |
 | .maxLength | Number | On diegetic fields this is a quality rule, not politeness. Long text comes out of the model as mush. |
 | pipeline[] | The steps to run | Usually two: edit the video, then draw the text. Kept as an array rather than fixed fields so that if faces and headline text turn out to need separate passes, that's a data change and the worker never moves. |
 | .type | `edit \| ffmpeg` | Which handler runs it. `ffmpeg` steps cost nothing and go to a different queue. |
-| .promptTemplate _[trap]_ | The edit instruction | Where most of your quality lives. Treat writing these as real work, not a detail. Two hard rules: it must be phrased as an *edit of* `@Video1`, because that phrasing is what puts the model in editing mode rather than generation mode; and character slots are positional, so it is rendered at run time from the resolved reference order, not interpolated from a fixed string. |
-| .durationSeconds | Integer, 4–30 | The authored length of `sourceVideoKey`, in whole seconds. Recorded because the vendor takes an integer and your overlay timings are written against it. |
-| .resolution | `480p \| 720p \| 1080p` | Per-template because cost scales with pixels. 1080p is roughly 2.5× the price of 720p. |
+| .promptTemplate _[trap]_ | The edit instruction — `studio/ideas/<slug>/edit.txt` at authoring time | Where most of your quality lives. Treat writing these as real work, not a detail. Two hard rules: it must be phrased as an *edit of* `Video 1` — Wan has no edit endpoint, and that phrasing is the only thing that puts `reference-to-video` in editing mode; and references are positional (`Image 1`, `Video 1`, no `@`), so it is rendered at run time from the resolved reference order, never from a fixed string. |
+| .durationSeconds | Integer, 2–30 | The authored length of `sourceVideoKey`, in whole seconds. Recorded because Wan takes an integer and your overlay timings are written against it. |
+| .resolution | `480p \| 720p \| 1080p` | Per-template because cost scales with pixels. Prime tier: $0.068 / $0.14 / $0.28 per second. 1080p is 2× 720p. |
+| .aspectRatio | `9:16 \| 16:9 \| 1:1` | Sent explicitly. `adaptive` exists but lets the model guess. |
+| .seed | Integer | One seed per template, sent on every render, so two customers' renders differ only in the face and a re-render reproduces the original. |
+| .audio | Boolean, `true` | Wan generates ambient sound and the spoken lines. How that mixes with licensed music laid by FFmpeg is undecided — see Parked. |
 | .inputsFrom | `["character:0","step:0"]` | What turns a list into a chain — how step 1 knows to use step 0's output. |
 
 **What the source file has to be**
 
-Seedance 2.5's reference-video limits, verified against fal's published schema. A template that violates any of these is rejected at submit, so validate at authoring time rather than discovering it on a user's first render.
+Wan 3.0's reference-video limits, as enforced by the spike's preflight (`server/scripts/spike-fal.ts`). A template that violates any of these is rejected at submit, so validate at authoring time rather than discovering it on a user's first render.
 
 ```
-container    MP4 or MOV
-codec        H.264 or H.265        both fine, no transcode needed
-duration     1.8 – 30.2 s          and a whole number of seconds
-size         ≤ 200 MB
-dimensions   300 – 6000 px per side
-pixels       409,600 – 8,295,044   (W × H)
-aspect       0.4 – 2.5 (W / H)
-frame rate   24 – 60 FPS
-audio        strip it — you lay licensed music yourself
+clips        up to 5, totalling ≤ 15 s      we send one
+frame rate   ≥ 16 fps
+duration     a whole number of seconds, ≤ 15 for the source clip
+size         no documented bound; 720p H.264 has been fine
+audio        keep it — Wan carries the lines and room tone through the edit
 ```
 
-**Whole seconds matters.** The vendor's `duration` takes an integer, and your overlay timings are written against the authored length. A 15.072-second source has no exact integer to ask for. Trim to 15.000 before it becomes a template.
+**Whole seconds matters.** The vendor's `duration` takes an integer, and your overlay timings are written against the authored length. Wan itself returns a hair over — 15.02s for a 15s request — so the authoring step trims its output to exactly 15.000 before it becomes a template (`ffmpeg -t 15`, re-encode), and finalize does the same to the export.
 
 Write this as an `ffprobe` assertion in the template authoring script. It is ten lines and it removes an entire class of production failure.
+
+**Authoring cost.** One `wan-ref` call at prime 720p is $0.14/s — $2.10 for a 15s template — plus $0.04 for the location plate. Expect several takes per template; the take that ships is the one the studio README marks `sourced`.
 
 ### `assets`
 
@@ -107,27 +114,27 @@ The photos they upload. Separate from projects because the same photo gets reuse
 | kind | `face \| fullBody \| object \| scene` | An enum so adding a kind later is one line. Only add values a template actually uses — an unused enum value is a label nothing acts on. |
 | angle | `front \| semiProfile \| profile \| couple` | You want a spread of angles, not five copies of the same pose. Recording the angle is the only way to check they have one. Rekognition's yaw reading fills this in automatically. |
 | qualityChecks | Sharpness, brightness, face count… | Stored rather than recalculated so the UI can say *why* a photo was rejected, months later. |
-| moderation _[trap]_ | `pending \| ok \| blocked` | Your product puts a person's face into a video. That's lovely for a couple and it's also exactly the tool for putting someone into a video they never agreed to. One API call at upload. Easy to postpone, expensive to retrofit after an incident. |
+| moderation _[trap]_ | `pending \| ok \| blocked` | Your product puts a person's face into a video. That's lovely for a family and it's also exactly the tool for putting someone into a video they never agreed to. One API call at upload. Easy to postpone, expensive to retrofit after an incident. |
 
 **One API call does three jobs**
 
 Rekognition's `DetectFaces` returns pose (yaw, pitch, roll), quality (brightness, sharpness), sunglasses, eyes open, and how many faces are in frame. That covers nearly your whole do/don't list — moderation, quality checking, *and* auto-sorting front from profile.
 
-At roughly a dollar per thousand images, a couple uploading a dozen photos costs about a cent. Not a cost to think about.
+At roughly a dollar per thousand images, a user uploading a dozen photos costs about a cent. Not a cost to think about.
 
 ### `characters`
 
-A named person, their photos, and the generated sheet that stands in for them. Not just convenience — the sheet is a paid artefact and the only thing the video vendor is allowed to see.
+A named person, their photos, and the generated sheet that stands in for them. Not just convenience — the sheet is a paid artefact and the only thing the video vendor sees.
 
-Without it, a couple picks the same twelve files from a grid every time they make a video. With it, they pick "Sarah" and "David". Creatable from their profile or inline while making a video, so the create page has to handle "no characters yet" as a normal state rather than bouncing them elsewhere.
+Without it, a user picks the same twelve files from a grid every time they make a video. With it, they pick "Me" or "Dad". Creatable from their profile or inline while making a video, so the create page has to handle "no characters yet" as a normal state rather than bouncing them elsewhere.
 
 | Field | What it holds | Why it's there |
 |---|---|---|
 | userId _[index]_ | Owner | Characters are private. |
-| label | `"Sarah"` | What they see in the picker. Their words, not yours. |
+| label | `"Dad"` | What they see in the picker. Their words, not yours. |
 | assetIds[] | References to photos | Referenced, not embedded — one photo can belong to a character and still be used loose elsewhere. |
 | photoCount | Number of usable photos | Minimum three *after* quality checks, not three uploaded. Three blurry photos produce a blurry render and a refund request. |
-| sheetKeys[] _[money]_ | Storage keys of the generated sheet | What actually gets sent to the video vendor. Generated once from the photos, then reused for every render this character appears in. An array because a sheet may turn out to need several angles rather than one composite grid — P1 settles which. |
+| sheetKeys[] _[money]_ | Storage keys of the four panels, in order: face, front, side, back | What actually gets sent to the video vendor, as Image 1–4 in this order. Generated once from the photos, then reused for every render this character appears in. Order is load-bearing: the edit prompt says "Image 1 is the face, Image 2–4 are the same man from the front, the left side and the back". |
 | status _[index]_ | `pending \| ready \| rejected \| failed` | Sheet generation is a paid, slow, asynchronous call like any other. A character isn't usable until it lands. `rejected` is the image model refusing the source photos, which is a different conversation with the user than `failed`. |
 | generation _[trap]_ | 1, 2, 3… | Sheets are immutable. Regenerating writes a new key and bumps this; it never overwrites. Projects record the generation they used, so re-rendering an old project reproduces the same person rather than whoever the model invented this week. |
 | consent _[trap]_ | `{ acceptedAt, wording }` | Captured at character creation, before any upload is accepted. Store the exact wording shown, not a boolean — a boolean tells you nothing about what they agreed to when someone disputes it eighteen months later. This is also the closest thing you have to the vendors' "authorized real-person asset" paperwork. |
@@ -139,13 +146,17 @@ The load-bearing piece. Read this before designing the character flow.
 
 **Why the sheet exists**
 
-Seedance rejects reference images its classifier believes contain a real person. The check runs at the model layer, not the vendor's, so no gateway can turn it off and switching vendor does not route around it. The documented path is an AI-generated portrait, which passes reliably.
+Consistency. Wan's own guidance for a character reference is a plain background, a clean silhouette, and three to five views of a person who turns. Users upload nothing like that — a selfie, a group shot, a wedding photo. The sheet turns whatever they have into exactly that, once, and then the *same four files* go into every render they ever make. Swap in a "same but slightly different" reference and the identity shifts; keep the files and it holds across templates.
 
-So the sheet is not a quality nicety. It is the input format. **Raw photos never leave your storage.** They are the input to sheet generation and they are your consent evidence; they are not sent to the video vendor.
+It began as a moderation workaround: Seedance refused any photoreal human in any input, and an AI-drawn portrait passed. Wan accepts real photos, so that reason is gone. Raw-photos-straight-to-Wan was never tested and is not planned — the sheet works and there is nothing to gain from removing it yet. **Raw photos still never leave your storage.** They are the input to sheet generation and they are your consent evidence.
 
-**It is a second paid call.** Photos → image model → sheet, at character creation, once. Every render afterwards reuses it. That means `renderJobs` carries a `kind`, because a sheet job and a render job cost different amounts and fail in different ways.
+**What it is**
 
-**It is slow.** Around two minutes. That lands in the worst place in the funnel if it happens mid-purchase, so push character creation to just after signup, while they're still browsing templates. Keep inline creation as a fallback, not the default path.
+One `openai/gpt-image-2.5/flare/edit` call with the user's photos and `server/scripts/prompts/sheet-wan.txt`: four panels in a row — face close-up, front, left side, back — no labels, plain white, at 3840×2160 so each panel is 960×2160 and the face panel is the only full-resolution face the video model ever sees. FFmpeg crops the four panels apart with a 2% inset (`sheet-split` in the spike); the four PNGs are `sheetKeys[0..3]`. Wan reads four separate references better than one grid.
+
+**It is a second paid call.** Photos → image model → sheet, at character creation, once. About $0.14 at `high`. Every render afterwards reuses it. That means `renderJobs` carries a `kind`, because a sheet job and a render job cost different amounts and fail in different ways.
+
+**It takes about 40 seconds** (one data point, 2026-09-13). Short enough to sit through, long enough that a spinner mid-purchase feels like a failure — so push character creation to just after signup, while they're still browsing templates. Keep inline creation as a fallback, not the default path.
 
 **Charge for it, and include one redo**
 
@@ -157,24 +168,24 @@ further redos      N credits each
 
 The included redo is the important half. A bad sheet is usually the model having an off run, not the user being fussy, and charging someone twice to get a usable likeness of *themselves* before they have seen any value is exactly where they leave.
 
-**The unresolved risk.** You have moved the real-face problem one step upstream rather than removing it: the image model has its own policy on generating identifiable people from a photo. If it refuses, the architecture needs rethinking rather than adjusting. This is the first thing P1 tests, before anything else is built.
+**The risk that was, and the one that remains.** The image model's policy on drawing an identifiable person from a photo was the first thing P1 tested: gpt-image-2.5 accepted real photos and returned a usable sheet, twice (2026-09-13). What remains untested is breadth — both subjects so far were young men. Women, older faces, darker skin, glasses, beards and children are all unmeasured; run them as a batch once the pipeline can, and expect `sheet-wan.txt` to need per-case work.
 
 ### `projects`
 
-One couple's video. This is the thing they own and the thing the projects page lists.
+One user's video. This is the thing they own and the thing the projects page lists.
 
 | Field | What it holds | Why it's there |
 |---|---|---|
 | userId _[index]_ | Owner | Listing their projects is the most common query in the app. |
 | templateId / templateVersion _[trap]_ | Which template, which version | Records what this was built from, so you can answer "how many projects are still on v1" without digging through pipeline objects. |
 | pipelineSnapshot[] _[trap]_ | A copy of the recipe | Duplicated data, on purpose. In March they render and share a link with 200 guests. In June you improve the template. In July they hit re-render — without the snapshot they'd get a different video, and you couldn't reproduce the original if they complained. Same reason an invoice stores the price paid instead of pointing at today's price. |
-| characterIds[] | Who's in it | Order matters — the prompt refers to `character:0` and `character:1`. |
-| fieldValues | `{ coupleNames: "Sarah & David" }` | What they typed. Keys match `fieldSchema[].key`. A loose object rather than fixed columns, because every template asks for different things. |
+| characterIds[] | Who's in it | An array from day one, with one id in it for MVP. Order matters — the prompt refers to `character:0` and `character:1` — and a two-person template later is a data change, not a schema change. |
+| fieldValues | `{ name: "Noam" }` | What they typed. Keys match `fieldSchema[].key`. A loose object rather than fixed columns, because every template asks for different things. |
 | overlayConfig | Text, font, colour, position, fadeInAt | The free layer. Change anything here and FFmpeg redraws over the existing master — no AI, no charge, about two seconds. |
 | masterKey | Storage key | The model's raw output, no text on it. Never modified. Every export is built from this. |
 | exportKey | Storage key | Master plus text. Overwritten each time they edit the overlay. This is what they think the video is. |
 | posterKey | Storage key | One frame of the export. The share page needs a thumbnail before the video loads, and WhatsApp needs an image for its link card. |
-| shareSlug _[index]_ | `sarah-and-david-4k2p` | The public link. Random suffix for two reasons: two couples called Sarah and David will collide, and without it anyone could guess strangers' URLs by typing common names. Lives on the project, not the job, so re-rendering doesn't break a link already sent to 200 people. |
+| shareSlug _[index]_ | `noam-santa-4k2p` | The public link. Random suffix for two reasons: two people called Noam will collide, and without it anyone could guess strangers' URLs by typing common names. Lives on the project, not the job, so re-rendering doesn't break a link already sent to 200 people. |
 | status | `draft \| rendering \| complete \| failed` | What the projects page shows. Copied from the latest job so listing twenty projects is one query instead of twenty-one. |
 
 ### `renderJobs`
@@ -186,7 +197,7 @@ One attempt at producing the video. A project is the order; a job is one trip to
 | projectId _[index]_ | What it's rendering | Job history per project, and how the worker knows what to build. |
 | userId _[index]_ | Who pays | Rate limiting and "how much has this person spent" both need it directly on the job. |
 | kind | `sheet \| render` | Two different paid operations with different costs, different vendors and different failure handling. One collection, one worker, one status machine — but the handler branches on this. |
-| provider | `'fal' \| 'evolink' \| …` | Which adapter submitted it. Stored so that jobs already in flight still resolve correctly after you switch vendors, instead of being polled against an API that never saw them. |
+| provider | `'fal-wan'` for now | Which adapter submitted it. Stored so that jobs already in flight still resolve correctly after you switch vendors, instead of being polled against an API that never saw them. |
 | providerJobId _[index]_ | Their id for it | What arrives on the webhook. Indexed because every callback looks the job up by it. |
 | status _[index]_ | `queued \| processing \| completed \| failed \| nsfw \| canceled` | Mirrors the vendor's own terminal states instead of inventing your own, so handling a webhook is a direct mapping with no translation layer. Compound index with `startedAt` for the stuck-job sweeper. |
 | creditsHeld _[money]_ | Credits reserved for this job | Reserved at submit, captured on success, released on failure. Recorded here so a refund knows exactly what to give back — don't recompute from the template, its price may have changed since. |
@@ -230,7 +241,8 @@ If either stops being true, this collapses into the job. It isn't load-bearing t
 | jobId _[index]_ | Parent job | Every lookup is "this job's steps". |
 | stepIndex | 0, 1, 2… | Position in the pipeline. Retry means "find the lowest index that isn't finished". |
 | type | `edit \| ffmpeg` | Which handler runs it, and which queue it belongs in. |
-| model | Vendor model identifier | Recorded per step because when quality shifts you need to know what actually ran. |
+| model | Vendor model identifier | `alibaba/wan-3.0-prime/reference-to-video`, `openai/gpt-image-2.5/flare/edit`. Recorded per step because when quality shifts you need to know what actually ran. |
+| actualPrompt | The prompt after the vendor's rewrite | Wan expands prompts before generation (`enable_prompt_expansion`). When the response carries `actual_prompt`, store it — it is the only way to tell whether the "Edit Video 1" phrasing survived. Often absent; nullable. |
 | vendorRequestId _[index]_ | Id the vendor returned | This index is not optional. Every incoming webhook looks up its step by this value — without it, every webhook scans the collection. |
 | artifactKey | Storage key of the output | What the next step eats. Its presence is also how you know the step genuinely finished. |
 
@@ -266,84 +278,95 @@ The filter and the update happen together, so the second request finds nothing m
 
 ## The vendor boundary
 
-Two vendors have now fallen through mid-build. Assume a third will. Everything below exists so that costs a config change instead of a rewrite.
+Two vendors fell through before the first line of app code. Everything below exists so that the third costs a config change instead of a rewrite.
 
-The video model is **Seedance 2.5**, and every candidate gateway resells the identical ByteDance weights. Output quality does not vary between them. What varies is price, billing arithmetic, parameter names, and whether the company is still trading next year — which is exactly the set of things an adapter should absorb.
+**Decided (2026-09-13): Wan 3.0 on fal.** fal is the *gateway* — it hosts many models behind one key and one SDK. Wan 3.0 (`alibaba/wan-3.0-prime/reference-to-video`) is the *model*. The sheet comes from `openai/gpt-image-2.5/flare/edit`, also on fal. One key, one SDK, one adapter.
+
+A fallback is therefore one of two things: another model on fal (Kling o3 worked, 2026-09-10) or Wan on another gateway. The interface has to make both cheap. Neither is written yet — the plan says one adapter now, the second before launch.
+
+**How it was decided.** Seedance 2.5 was the original choice. It refuses any photoreal human in any input — the sheet, a plain portrait crop, even the source clip — with `partner_validation_failed`, ByteDance's own filter at the model layer (five-probe experiment, `server/scripts/probe-moderation.ts`, 2026-09-10). Every gateway resells the same weights, so no gateway routes around it. Kling o3 accepted the same references the next hour. Wan 3.0 was tried for quality and won: it authored the Santa clip from a prompt and a location plate, then edited it with a second person's sheet, and the cuts, the spoken lines and the sound survived the edit. Kling is the known-good fallback; it uses `@Element1` and an `elements` field, so its prompts do not port unchanged.
 
 **The interface**
 
-Lives in `server/src/video/`. Nothing outside that folder imports a vendor SDK, ever — and nothing vendor-related goes in `shared/`, because the client imports that package.
+Lives in `server/src/video/`. Nothing outside that folder imports `@fal-ai/client`, ever — and nothing vendor-related goes in `shared/`, because the client imports that package.
 
 ```
 export interface EditRequest {
-  sourceVideoUrl:     string;          // signed, short TTL
-  referenceImageUrls: string[];        // sheets only, never raw photos
+  sourceVideoUrl:     string;          // signed, short TTL — Video 1
+  referenceImageUrls: string[];        // the sheet panels, Image 1..N, in order
   prompt:             string;          // built at run time, edit-phrased
-  durationSeconds:    number | 'match-source';
+  durationSeconds:    number;          // template.durationSeconds, integer 2–30
   resolution:         '480p' | '720p' | '1080p';
   aspectRatio:        '9:16' | '16:9' | '1:1';
-  generateAudio:      false;
-  endUserId:          string;
+  audio:              boolean;
+  seed:               number | null;
   vendorOptions?:     Record<string, unknown>;
 }
 
+export interface SheetRequest {
+  photoUrls: string[];                  // signed, up to 16
+  prompt:    string;                    // sheet-wan.txt
+  size:      { width: number; height: number };
+  quality:   'low' | 'medium' | 'high' | 'xhigh' | 'max';
+}
+
 export interface VideoProvider {
-  submitEdit(req: EditRequest): Promise<{ providerJobId: string }>;
+  submitEdit(req: EditRequest):   Promise<{ providerJobId: string }>;
+  submitSheet(req: SheetRequest): Promise<{ providerJobId: string }>;
   getStatus(id: string): Promise<
     | { state: 'pending' | 'running' }
-    | { state: 'done'; videoUrl: string; durationSeconds: number }
+    | { state: 'done'; kind: 'video'; url: string; durationSeconds: number; actualPrompt: string | null }
+    | { state: 'done'; kind: 'image'; url: string }
     | { state: 'failed'; reason: string; billable: boolean }>;
   verifyWebhook(rawBody: Buffer, headers: Headers): Promise<boolean>;
-  estimateCostUsd(req: EditRequest): Promise<number>;
+  estimateCostUsd(req: EditRequest | SheetRequest): Promise<number>;
 }
 ```
 
-`'match-source'` is the one that earns its keep. The vendors disagree about how to say "keep the input's length" — one takes `"auto"`, another requires `-1`, and the semantics are documented differently. Keeping that word in your own vocabulary means the disagreement lives in one adapter file rather than in your business logic.
+`durationSeconds` is an integer, always. The earlier `'match-source'` word is gone: the template already knows its own length, and Wan's "smart duration" (`null`) is exactly the thing that makes overlay timings wrong.
 
-`vendorOptions` is the escape hatch for parameters only one vendor has. Do not promote them into the interface.
+`vendorOptions` is the escape hatch for parameters only one vendor has (`enable_prompt_expansion`, `enable_thinking`). Do not promote them into the interface.
 
-**Seedance 2.5 limits**
+**Wan 3.0 limits**
 
-Verified against fal's published schema. These are the model's, so they hold across gateways.
+As enforced by the spike's preflight and fal's schema, 2026-09-13.
 
 ```
-images       up to 30    ≤ 30 MB each
-videos       up to 10    1.8–30.2 s each, ≤ 200 MB
-audio        up to 10    1.8–30.2 s each, ≤ 15 MB
-total files  50 across all modalities
-duration     4–30 s, integer, or 'auto'
-resolution   480p | 720p | 1080p
-aspect       9:16 | 16:9 | 1:1 | 4:3 | 3:4 | 21:9 | auto
+reference images   up to 10                 we send 4 (the sheet panels)
+reference videos   up to 5, ≤ 15 s total    we send 1 (the source clip), ≥ 16 fps
+duration           integer 2–30, or null for "smart" — never null
+resolution         480p | 720p | 1080p
+aspect             adaptive | 16:9 | 4:3 | 1:1 | 3:4 | 9:16
+audio              boolean — on; the model produces ambient and speech
+seed               0..2147483647
+prompt expansion   boolean — on; response may carry actual_prompt
 ```
 
-References are cited positionally in the prompt as `@Image1`, `@Video1`, numbered by their order in each array. There is no way to name them, so the prompt must be assembled after the reference list is built.
+References are cited positionally in the prompt as `Image 1`, `Video 1` — numbered by their order in each array, no `@`. There is no way to name them, so the prompt must be assembled after the reference list is built.
 
-Cost is unchanged by `generate_audio`, so setting it `false` is a correctness decision, not a saving.
+**Prices** (prime tier, per second of output): $0.068 at 480p, $0.14 at 720p, $0.28 at 1080p. Standard tier is $0.05 / $0.10 / $0.20. A 15s Santa render at 720p prime is $2.10. The sheet is about $0.14 at `high`, 3840×2160.
 
 **Two ways to be wrong that produce no error**
 
-**Generation mode instead of editing mode.** Editing is triggered by the prompt reading as an edit of `@Video1`. Phrase it any other way and the model invents a new clip around your references — same endpoint, same parameters, silently different product. Your prompt templates are mode-critical, not just quality-critical.
+**Generation mode instead of editing mode.** Wan has no edit endpoint. `reference-to-video` *edits* only because the prompt reads as an edit of `Video 1` — "Edit Video 1. The man at CENTER is replaced by the person in Image 1–4 … Everything else exactly as in Video 1." Phrase it any other way and the model invents a new clip around your references — same endpoint, same parameters, silently different product. `studio/ideas/santa-fireplace-oops/edit.txt` is the proven grammar; the prompt builder fills its slots and changes nothing else. Prompt expansion can in principle rewrite that phrasing away — when the response carries `actual_prompt`, store it on the step and read it before blaming the model.
 
-**A duration you didn't ask for.** `duration` defaults to `"auto"`. If the result comes back shorter than the source, every overlay timing is wrong and it reads as an FFmpeg bug. Send the value explicitly, then assert on the returned file in finalize and fail with `duration_mismatch` if it disagrees.
+**A duration you didn't ask for.** Wan returned 15.02s for a 15s request. That is fine — within ±0.1s — and finalize trims it. Outside that window, every overlay timing is wrong and it reads as an FFmpeg bug. Send `duration` explicitly, assert on the returned file with the tolerance, fail `duration_mismatch` beyond it.
 
-**What differs between gateways**
+**What fal does that another gateway might not**
 
 ```
-webhooks     fal: webhookUrl argument on queue.submit
-             others: callback_url in the request body
-duration     fal: strings "4".."30" | "auto"
-             others: integers, and -1 for match-source
-cost         fal: pricing API endpoint
-             others: rate card, or credits_reserved on the task
-output       fal: { video: { url }, seed }
-             others: a task object with usage and timing
-extras       bitrate_mode is fal-only
-             content_filter is EvoLink-only
+webhooks     webhookUrl argument on queue.submit; delivery signed with
+             ED25519 over request_id / user_id / timestamp / sha256(body),
+             public key at fal's JWKS endpoint, 5-minute timestamp window
+uploads      fal.storage.upload() gives a URL the model can fetch;
+             ours are signed R2 URLs instead — same thing, no upload step
+output       { video: { url }, seed, actual_prompt? } — the URL expires,
+             so finalize downloads before anything else
+cost         a `x-fal-billable-units` style header per request;
+             recorded on the job, multiplied by the model's rate
 ```
 
 All of it is absorbed by the adapter. None of it should appear outside `server/src/video/`.
-
-**Vendor: undecided.** Two candidates carry both Seedance 2.5 and the image model needed for sheets, under one key. Pick after the P1 spike, on measured moderation pass rate and cost per *usable* render — not on headline price per second. Keep the losing adapter in the repo, tested; that is the insurance neither previous failure gave you.
 
 ## Routes
 
@@ -436,7 +459,7 @@ Vendors retry when they don't get a fast 200 — including when your handler suc
 
 ```
 1.  helmet + cors
-2.  express.raw()      ← stripe webhook path ONLY
+2.  express.raw()      ← stripe AND vendor webhook paths ONLY
 3.  express.json()
 4.  requestId + logger
 5.  rateLimit          ← global, stricter on /render
@@ -453,7 +476,7 @@ Order matters at two points. Auth before ownership, obviously. And `errorHandler
 
 Each costs hours, and each fails in a way that doesn't point at the cause.
 
-### Stripe's webhook needs the raw body
+### Stripe's webhook needs the raw body — and so does fal's
 
 Stripe signs the exact bytes it sent, and verification recomputes that signature over the raw body. If `express.json()` has already parsed and thrown away the original bytes, the signature never matches. Every webhook fails, so purchases succeed in Stripe and credits never appear in your database.
 
@@ -466,6 +489,8 @@ app.use(express.json());   // everything else, after
 ```
 
 It passes in local dev because you're usually not testing real signatures. Test it with the Stripe CLI before launch.
+
+fal's webhook is the same trap in a different coat: the ED25519 signature covers `sha256(raw body)`, so `/api/webhooks/vendor` mounts with `express.raw()` too. In dev there is no public URL for fal to call — run a tunnel (cloudflared) or rely on the reconciler polling `getStatus`; both paths have to work anyway.
 
 ### Two queues, not one
 
@@ -482,9 +507,9 @@ One extra line of setup, and it removes a whole category of "why is everything s
 
 ### Signed URLs are generated per render, not per request
 
-The vendor fetches your source video and sheets over HTTPS, so every render mints signed URLs for them. Generate them once per job and pass them down; don't re-sign inside a loop over references. Give them a TTL comfortably longer than a render but shorter than a day — long enough to survive a queue backlog, short enough that a leaked URL expires before it matters.
+The vendor fetches your source video and sheet panels over HTTPS, so every render mints signed URLs for them. Generate them once per job and pass them down; don't re-sign inside a loop over references. Give them a TTL comfortably longer than a render but shorter than a day — long enough to survive a queue backlog, short enough that a leaked URL expires before it matters.
 
-Cache the signing per `(key, job)` rather than per call. It is a small thing that becomes a real one when a project has eight characters and every one of them re-signs.
+Cache the signing per `(key, job)` rather than per call. It is a small thing that becomes a real one when a project has several characters and every one of them re-signs four panels.
 
 ### Denormalised status needs one writer
 
@@ -534,6 +559,8 @@ Revisit if · the worker starts capping automatic retries and needs to read the 
 
 **Authorized real-person asset workflow**
 
+*Moot since the move to Wan — this was ByteDance's route around its own filter. Kept for the record.*
+
 The vendors document a route where a person completes identity verification, the material is accepted, and you submit an asset id instead of an image. It is the compliant way to use a real likeness, and your consent capture is already most of what it asks for.
 
 Wrong shape for an MVP — it runs through enterprise channels and needs per-person verification, which for a consumer app means every user completing a KYC step before their first video. Character sheets get you the same result with no gate.
@@ -544,13 +571,19 @@ Revisit if · sheet fidelity proves too weak, or you move upmarket where per-acc
 
 Some vendors halve the price for asynchronous jobs. You're already async, so the only cost is latency.
 
-Revisit if · P1 shows batch turnaround is tolerable and margins are tight
+Revisit if · fal offers one for Wan and margins are tight
+
+**Mixing Wan's audio with licensed music**
+
+Wan now generates the room tone and the two spoken lines, and they survive the edit. FFmpeg was going to lay licensed music over a silent master. Two tracks now: keep Wan's and duck music under it, replace it, or let the template decide. Undecided; the first templates ship with Wan's track only.
+
+Revisit if · a template needs music, or the generated audio is the weak part of a render
 
 **Live multi-vendor failover**
 
 Running two providers in production at once, health-checking both and falling over automatically mid-render. Real appeal after two vendors have already collapsed under you.
 
-Not now. The `VideoProvider` interface already gives you the switch; what this adds is doing it without a deploy, at the cost of health checks, per-vendor cost reconciliation, and jobs whose provider changes underneath them. Ship with both adapters written and one active.
+Not now. The `VideoProvider` interface already gives you the switch; what this adds is doing it without a deploy, at the cost of health checks, per-vendor cost reconciliation, and jobs whose provider changes underneath them. Ship with one adapter (fal + Wan) and write the second (Kling on fal is the proven candidate) before launch, not before MVP.
 
 Revisit if · a vendor outage costs you a day, or a third vendor falls through
 

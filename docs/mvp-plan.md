@@ -2,29 +2,35 @@
 
 MVP plan · solo build · v2
 
-## Personalised save-the-date videos from AI templates
+## Personalised cinematic videos from AI templates
 
-Couples pick a cinematic template, put their own faces in it, and send one link to two hundred guests.
+Users pick a scene worth being in — Santa falling out of the fireplace, a construction worker wading through a honey floor — put their own face in it, and send one link.
 
 ## 01 How it works, and why that matters
 
-You author the footage first. Before a user sees a template, you generate a finished video yourself — a couple on a cliff at golden hour. That file *is* the template.
+You author the footage first, in `studio/`. An idea becomes a story, the story becomes a generation prompt and a location plate, and Wan 3.0 renders the clip with a placeholder person in it. Trimmed to whole seconds, that file *is* the template.
 
-A user's render is an edit of that footage. Their photos become a *character sheet* once, at character creation; the sheet, your source video and an edit prompt then go to the model. One paid call returns the same scene with them in it. FFmpeg draws their names on top.
+A user's render is an edit of that footage. Their photos become a *character sheet* once, at character creation — four clean views, cut into four panels. The panels, your source video and the template's edit prompt go to Wan in one paid call and come back as the same scene with them in it: same cuts, same lines, same sound. FFmpeg draws their name on top and trims to length.
 
-The sheet is not decoration. Seedance rejects reference images it reads as containing a real person, and that filter sits at the model layer, so no choice of vendor avoids it. An AI-generated portrait passes. **Raw photos never reach the video vendor** — they produce the sheet and they are your consent record.
+The sheet is a consistency tool, not a moderation workaround: the same four files go into every render of that person, so identity holds across their whole library. It began as a workaround — Seedance refused any real face — but Wan accepts photos and the sheet stays because it works. **Raw photos still never reach the video vendor** — they produce the sheet and they are your consent record.
 
 ```
-their photos  →  character sheet     once per character
+studio: idea → story → generate.txt + location plate
+       ↓  one paid call, once per template
+   source.mp4        the template
+
+their photos  →  character sheet → 4 panels     once per character
                       ↓
-source video  +  sheet  +  edit prompt
+source video  +  panels  +  edit prompt
        ↓  one paid call
-   master.mp4        their faces, your cinematography
+   master.mp4        their face, your cinematography
        ↓  ffmpeg, free
-   export.mp4        + names and date on top
+   export.mp4        + name and date on top, trimmed to length
 ```
 
-Two things follow. Every customer gets **identical cinematography**, because it's the same footage — so your gallery sample is a promise rather than an approximation, and non-determinism shrinks to the faces alone. And the model can edit anything in frame, including a newspaper headline, so in-world text works on any template.
+Two things follow. Every customer gets **identical cinematography**, because it's the same footage — so your gallery sample is a promise rather than an approximation, and non-determinism shrinks to the face alone. And the model can edit anything in frame, including a newspaper headline, so in-world text works on any template.
+
+One replaceable character per template for MVP. Two-person mapping was never tested on Wan.
 
 ### The line that governs everything
 
@@ -32,23 +38,23 @@ Text comes in two kinds. **Overlay** floats on top — a title card, a date in t
 
 Every entry in `fieldSchema` is marked one or the other. That flag drives the price, the UI warning, and a server-side rule on the overlay route. Keep diegetic text short — a few large words render cleanly, a paragraph doesn't.
 
-## 02 What Sarah and David actually do
+## 02 What Noam actually does
 
 The full path, with what happens behind each step.
 
-- They land on a shared link from a friend's wedding and browse the gallery. Free
+- He lands on a shared link from a friend's Santa video and browses the gallery. Free
 Gallery plays watermarked copies of your source footage from the CDN. No AI. Watermarked because unwatermarked source video is a free download of your actual product.
-- They upload photos and create two characters, "Sarah" and "David". Photo 3 comes back rejected as too dark. Free
-One Rekognition call per photo does moderation, quality checking and angle classification together. Minimum three usable photos per character — usable meaning after checks, not uploaded. Characters are just a saved grouping so they don't reselect a dozen files every time.
-- They open "Golden hour on the cliffs", pick their two characters, type their names and date. Free
+- He uploads photos and creates a character, "Me". Photo 3 comes back rejected as too dark. About 40 seconds later the sheet is ready. Costs a sheet
+One Rekognition call per photo does moderation, quality checking and angle classification together. Minimum three usable photos per character — usable meaning after checks, not uploaded. Then one image call turns them into the four-panel sheet the video model will see on every render.
+- He opens "Santa Fireplace Oops", picks "Me", types his name. Free
 Form built from the template's fieldSchema. Values saved on the project. Nothing generated yet.
-- They buy a credit pack. Costs a render
+- He buys a credit pack.
 Credits rather than per-video pricing, because a 30-second edit costs you far more than a 5-second one and each template needs its own price. Append to the ledger, update the cached balance.
-- They hit generate. A modal shows live status for about thirty seconds, then says they can close the tab — it'll be on their projects page and they'll get an email. Costs a render
-Credits deducted atomically, job created, queued. Worker picks it up when a concurrency slot frees, sends source video plus photos plus prompt, stores the vendor request id. Webhook fires on completion; a cron sweep catches anything stuck. The brief live status matters — being dumped on an empty dashboard right after paying feels like the money vanished.
-- Email arrives. Their projects page lists every video they've ordered; this one says complete. They change the date colour and re-export twice. Free
+- He hits generate. A modal shows live status for about thirty seconds, then says he can close the tab — it'll be on his projects page and he'll get an email. Costs a render
+Credits deducted atomically, job created, queued. Worker picks it up when a concurrency slot frees, sends source video plus the four panels plus the prompt, stores the vendor request id. Webhook fires on completion; a cron sweep catches anything stuck. The brief live status matters — being dumped on an empty dashboard right after paying feels like the money vanished.
+- Email arrives. His projects page lists every video he's ordered; this one says complete. He changes the name colour and re-exports twice. Free
 Re-export is FFmpeg over the stored master — no AI, no queue slot, no charge, about two seconds. The projects page is the home for status, download, re-export and the share link, and it removes any need for a fragile "don't leave this page" screen.
-- They send one link to 200 guests. Four of those guests are engaged. Free
+- He sends one link to the family group chat. Three cousins want one. Free
 Stable slug on the project so the link survives re-renders. Server-rendered with Open Graph tags, or WhatsApp shows a bare URL with no thumbnail — and the thumbnail is what makes people tap.
 
 ## 03 System shape
@@ -60,8 +66,8 @@ Five moving parts. The only piece that isn't obvious is Redis, and it's required
 | **Web client** `React + TS` | Gallery, upload, characters, customise form, projects page, share page. |
 | **API server** `Node + Express` | Validates, deducts credits atomically, enqueues. Never calls the vendor directly — it can't hold a request open for four minutes. |
 | **Render worker** `BullMQ + Redis` | Separate process. Enforces a global concurrency cap so request five waits thirty seconds instead of getting a 400. **Not a microservice** — same codebase, same image, different entrypoint: `server/src/index.ts` for HTTP, `server/src/worker.ts` for the queue. It imports the same `Manager` classes the routes do. Need throughput? Run three worker containers. Split into services only when you need independent deploy cadence or separate teams. |
-| **AI vendor** `the vendor` | Asynchronous. Returns a request id immediately, result arrives by webhook. Confirm which models your account actually has before designing around one. |
-| **Finalize step** `FFmpeg → S3/R2` | Pulls vendor output into your storage, draws the overlay onto a copy. See below. |
+| **AI vendor** `Wan 3.0 on fal` | Asynchronous. Returns a request id immediately, result arrives by signed webhook. fal is the gateway, Wan the model; gpt-image-2.5 for sheets, same key. Only `server/src/video/` knows any of this. |
+| **Finalize step** `FFmpeg → R2` | Pulls vendor output into your storage, draws the overlay onto a copy. See below. |
 
 ### Finalize produces three files
 
@@ -73,7 +79,7 @@ Five moving parts. The only piece that isn't obvious is Redis, and it's required
 
 The editable layer is just a document on the project:
 
-overlayConfig: { line1: "Sarah & David", line2: "14 June 2027", font: "playfair", color: "#F5E6C8", position: "lower-third", fadeInAt: 4.2 }
+overlayConfig: { line1: "Noam", line2: "Christmas 2026", font: "playfair", color: "#F5E6C8", position: "lower-third", fadeInAt: 4.2 }
 
 The worker builds the FFmpeg filter from that config — never hand-written. `fadeInAt` becomes `enable='gte(t,4.2)'`: draw only from 4.2 seconds on, once the camera has settled. Set per template, since you know your own footage.
 
@@ -88,15 +94,15 @@ Eight. Full field-by-field reasoning lives in the reference doc; this is the sha
 | `users` | Email, hash, cached credit balance. |
 | `templates` | `sourceVideoKey` is the footage; `previewKey` is its watermarked twin. `fieldSchema` and `pipeline` embedded — always loaded whole. Every field carries `kind: overlay \| diegetic`. `occasions` is an enum array, since one template often suits several. Bump `version` on any change. |
 | `assets` | Uploaded photos, with `angle` and `personLabel` so you can check they have a spread rather than five identical poses. |
-| `characters` | A saved group of photos with a name. Nothing generated, nothing charged — pure convenience so they pick "Sarah" instead of twelve files. Soft delete. |
-| `projects` | One couple's video. Owns `shareSlug`, stable across re-renders. Snapshots the pipeline it was built against, so improving a template never silently changes someone's existing video. |
+| `characters` | A named person, their photos, and the four sheet panels generated from them (`sheetKeys[]`, immutable per `generation`). One paid image call at creation; every render reuses the panels. Soft delete. |
+| `projects` | One user's video. `characterIds[]` from day one, one id in it for MVP. Owns `shareSlug`, stable across re-renders. Snapshots the pipeline it was built against, so improving a template never silently changes someone's existing video. |
 | `renderJobs` | One attempt. `failureCode` as an enum, because most failures are yours rather than the vendor's and they need different user messages. |
 | `renderSteps` | One row per step. Mainly so the webhook has somewhere to land — it arrives carrying only a vendor request id and has to find what finished. |
 | `creditLedger` | Append-only. The balance on the user is a cache. Deduct with an atomic `$inc` guarded by `balance >= cost`, or two concurrent requests both pass the check. |
 
 ## 05 Scope
 
-One occasion, three or four templates. If couples won't pay for a save-the-date, breadth won't save you.
+Three or four templates, whatever the studio produces best — Christmas first because it's the one with a clip. If people won't pay to be Santa, breadth won't save you.
 
 ### In the MVP
 
@@ -116,10 +122,10 @@ One occasion, three or four templates. If couples won't pay for a save-the-date,
 
 Live multi-vendor failover — the adapter gives you the switch; automating it costs health checks and reconciliation. Ship with both adapters written, one active.
 
-- Occasions beyond weddings
+- Occasions beyond what the first three or four templates cover
 - Social login
 - Admin UI — insert template documents by hand at first
-- Music, aspect ratio options
+- Music (Wan's own audio ships; mixing licensed music is parked), aspect ratio options
 - Anything resembling a video editor
 - Splitting the worker into a microservice
 - Autoscaling, CDN tuning
@@ -129,56 +135,54 @@ Live multi-vendor failover — the adapter gives you the switch; automating it c
 
 Riskiest and least reversible first. Build the gallery early and you'll discover the pipeline is broken three weeks in — after you've made the broken thing look good.
 
-### Prove one video end to end, no app around it
+### Prove one video end to end, no app around it — done 2026-09-13
 
-A throwaway script run from your terminal. If the edit model can't hold identity well enough, nothing else you build matters — and you'd rather know in week one.
+A throwaway script (`server/scripts/spike-fal.ts`) run from the terminal. Everything below was answered there; the script stays until the pipeline replaces it, then goes.
 
-- [ ] **First, before anything else:** send one real photo to the image model and ask for a character sheet. If it refuses, stop — that is an architecture conversation, not a vendor one
-- [ ] Send that sheet + a source clip to Seedance with an edit-phrased prompt. Does it clear the face filter?
-- [ ] Does the output length match the source? Test `duration` explicit vs auto vs match-source — the vendors disagree and it decides which one you use
-- [ ] Get API keys on two vendors; check the concurrency limit on a new account (likely 2, not 4)
-- [ ] Bake-off: 20 renders each, same footage and faces, 480p. Record moderation rejection rate, usable-result rate, attempts per usable render. Cost per usable render decides it, not cost per second
-- [ ] Author one source video by hand — this is the craft part, budget real time. Trim to a whole number of seconds and write down the length; it drives cost more than the vendor choice does
-- [ ] Script: source video + sheet + prompt → edited MP4
-- [ ] Test with 5 real couples' photos. Do their friends recognise them *through the sheet*? Identity survives two models or it doesn't
-- [ ] Sheet format: one composite grid, or 3–4 separate angles? Changes sheet cost 3–4×, which changes your pricing
-- [ ] Two characters in one render — does `@Image1` / `@Image2` reliably map to the right person? If not, MVP is single-character templates
-- [ ] Test edit precision: does it change only what you ask, or do faces and text need separate passes?
-- [ ] Test a diegetic template — is a short newspaper headline legible after the camera moves?
-- [ ] Real sheet generation latency — it decides whether character creation blocks or queues
-- [ ] Compare 720p against 1080p on a phone. 1080p is roughly 2.5× the cost; decide if it earns it
-- [ ] Overlay names and date with FFmpeg over the result
+- [x] Send one real photo to the image model and ask for a character sheet — gpt-image-2.5 accepts real photos, returns a usable four-panel sheet, ~$0.14, ~40s
+- [x] Send that sheet + a source clip to the video model with an edit-phrased prompt — Seedance refused every human (its own filter, verified five ways); Kling and Wan both accepted. **Wan 3.0 chosen.**
+- [x] Output length vs source — Wan returns +0.02s on a 15s request; assert with ±0.1s tolerance and trim in finalize
+- [x] Author one source video — the studio pipeline (`/idea` → `/produce` → `location` → `wan-ref`) made the Santa clip; trimmed to 15.000s
+- [x] Script: source video + sheet + prompt → edited MP4 — yes; likeness, cuts, lines and audio held
+- [x] Sheet format — one 3840×2160 four-panel row, split into 4 PNGs by ffmpeg; Wan reads separate references better than a grid
+- [ ] ~~Bake-off, 20 renders each~~ — moot; Seedance can't take a human. Usable-rate over 20 Wan renders still unmeasured: **run as a script once the pipeline can batch**
+- [ ] ~~Two characters in one render~~ — deferred; MVP is single-character, `characterIds[]` is already an array
+- [ ] Identity across demographics — two young men so far. Batch once the pipeline exists
+- [ ] Edit precision (faces + diegetic text in one pass) — untested; no diegetic template yet
+- [ ] 720p vs 1080p on a phone — 1080p is 2× the price; decide per template
+- [x] Overlay names with FFmpeg over the result — trivially works; the real overlay builder is pipeline work
 
 ### Turn the script into a pipeline
 
 Same output, now durable, resumable and safe to run concurrently. Still no UI.
 
-- [ ] Repo: `CreatorApp/` with `client/`, `server/`, `shared/` as npm workspaces. Server has two entrypoints — `index.ts` (HTTP) and `worker.ts` (queue) — one image, two start commands
-- [ ] Docker Compose, five services: client, server, worker, mongo, redis. Redis needs `--maxmemory-policy noeviction` or BullMQ silently fails jobs. Extend this later for CI/CD and cloud
-- [ ] `shared/` package: Zod schemas per model, describing the *API response* shape (`_id` and dates as strings). Client and server both import it. No vendor code in here — the client sees this package
-- [ ] **Write the `VideoProvider` interface before the first vendor call.** One concrete adapter now, the second written and tested before launch. Only `server/src/video/` imports a vendor SDK — nothing else, ever
-- [ ] Mongoose schemas for the eight collections, including `sheetKeys` / `status` / `generation` / `consent` on characters. `renderJobs`, `renderSteps` and `creditLedger` get five files — no router, no public routes
-- [ ] Express skeleton and `utils/`: `validate.ts`, `customErrors.ts`, `validators.ts`. Then one slice per model — router, manager, repo, model, types, validation. Static classes, no controller layer
-- [ ] Two BullMQ queues — renders at the vendor cap (an env var, not a constant; starts at 2), finalize at cpu count
-- [ ] Encode one template as a pipeline document; drive the worker from it
-- [ ] Webhook endpoint: verify signature, mark job, enqueue finalize, return 200. Nothing slow inside it — delivery timeouts are ~10–15s and a slow handler gets retried and double-processed
-- [ ] Cron reconciler for stuck jobs, polling by `providerJobId`
-- [ ] **Finalize downloads to your storage first, before FFmpeg.** Vendor output URLs expire — some in 24 hours — and your share links are permanent
-- [ ] Assert the returned video's duration matches the template; fail `duration_mismatch` if not, or every overlay lands in the wrong place
-- [ ] Build the prompt at run time from the resolved reference order, not by interpolating a fixed string — `@Image1` indices shift with character count
+- [x] Repo: `CreatorApp/` with `client/`, `server/`, `shared/` as npm workspaces. Two server entrypoints — `index.ts` (HTTP) and `worker.ts` (queue)
+- [x] Docker Compose, five services. Redis with `--maxmemory-policy noeviction`
+- [x] `shared/` package: Zod schemas per model, API response shape. No vendor code
+- [x] Toolchain: Biome, tsx, Jest (ESM, swc, in-memory Mongo), `server/test/` mirrors `src/`, the `tester` agent writes tests per slice
+- [ ] **Write the `VideoProvider` interface before the first vendor call.** One adapter (fal + Wan 3.0, plus gpt-image-2.5 for sheets) and a fake for tests. Only `server/src/video/` imports `@fal-ai/client`
+- [ ] `Storage` interface in `server/src/storage/`: R2 via the S3 SDK in prod (zero egress — every share link is egress), local disk in dev and tests
+- [ ] Mongoose schemas for the eight collections, including `sheetKeys[4]` / `status` / `generation` / `consent` on characters and `actualPrompt` on renderSteps. `renderJobs`, `renderSteps` and `creditLedger` get five files — no router
+- [ ] One slice per model — router, manager, repo, model, types, validation — with its tests
+- [ ] Two BullMQ queues — renders at `VENDOR_MAX_CONCURRENCY` (env, starts at 2), finalize at cpu count
+- [ ] Encode the Santa template as a pipeline document by hand; drive the worker from it
+- [ ] Prompt builder: `edit.txt` + resolved reference order → the prompt, at run time. `Image 1..4`, `Video 1`, no `@`
+- [ ] Webhook endpoint with `express.raw()`: verify fal's ED25519 signature, mark the step, enqueue finalize, return 200. Nothing slow inside it
+- [ ] Cron reconciler for stuck jobs, polling by `providerJobId` — also how dev works without a public URL
+- [ ] **Finalize downloads to storage first.** Then assert duration (±0.1s), then FFmpeg: overlay from `overlayConfig` and `-t durationSeconds` in one encode → `export.mp4` + `poster.jpg`
 - [ ] Failure codes wired through to something a user could read
-- [ ] Fire twenty jobs at once and confirm none are dropped
+- [ ] Fire twenty jobs at once from a script and confirm none are dropped. That run doubles as the usable-rate measurement
 
 ### Money
 
 Before any public UI. An unmetered generate button drains your vendor balance in a weekend.
 
 - [ ] Credit ledger with atomic guarded deduction, modelling reserve → capture or release. The vendor returns an estimate at submit, not a final charge
-- [ ] Per-template cost resolved once at authoring time from the vendor rate, stored on the template. Both source and output duration are billed
-- [ ] Refund on vendor_failed, nsfw, timeout and duration_mismatch — none of the shortlisted vendors charge for those. Partial refund on ffmpeg_error, where the paid call already succeeded
-- [ ] Charge for sheet generation at 3–4× cost, with one redo included. Making someone pay twice for a usable likeness of themselves is where they leave
+- [ ] Per-template cost resolved once at authoring time from the vendor rate, stored on the template. Wan bills output seconds only: prime $0.068 / $0.14 / $0.28 at 480p / 720p / 1080p
+- [ ] Refund on vendor_failed, nsfw, timeout and duration_mismatch — fal does not bill a failed request. Partial refund on ffmpeg_error, where the paid call already succeeded
+- [ ] Charge for sheet generation (~$0.14 cost), with one redo included. Making someone pay twice for a usable likeness of themselves is where they leave
 - [ ] Stripe checkout, one credit pack
-- [ ] Price so one purchase comfortably covers a retry. Run every tier at **100% utilisation**, not average — unused credits look like margin, but the heaviest users are reliable. A 20-render tier at 720p is $70–110/month of COGS
+- [ ] Price so one purchase comfortably covers a retry. Run every tier at **100% utilisation**, not average — unused credits look like margin, but the heaviest users are reliable. A 20-render tier of 15s clips at 720p prime is ~$42/month of COGS before retries
 - [ ] Per-user rate limit on job creation
 - [ ] Decide the bad-render policy now — no preview gate means the first thing they see is paid
 
@@ -198,7 +202,7 @@ The smallest surface that lets a real person reach the pipeline. Upload is a big
 
 ### The core loop, ugly
 
-Unstyled React. Get one couple all the way through before making anything pretty.
+Unstyled React. Get one person all the way through before making anything pretty.
 
 - [ ] Gallery listing templates
 - [ ] Form generated from fieldSchema, with cost warnings on diegetic fields
@@ -242,8 +246,8 @@ Considered and deliberately not built. Full reasoning in the reference doc; this
 
 ## 08 Still open
 
-- **Prompt craft is now most of your quality.** One AI call does everything — faces, and any in-world text. "We'll master the prompt later" is where the product actually lives. Treat it as real work, and expect P1 to tell you whether one pass can do both.
-- **No preview gate means the first thing a user sees is paid.** Upload quality checks are your only defence before money changes hands, so they need to be strict — and you need a bad-render policy written down before launch, not after the first complaint.
-- **Where templates come from.** Authoring source footage is a craft skill, not a feature. Three or four genuinely good ones is your actual product; everything else here is the machine that runs them.
-- **Who is the buyer?** Couples direct, or planners and photographers buying in bulk? Doesn't change the MVP, changes everything after it.
-
+- **Prompt craft is now most of your quality.** One AI call does everything — faces, and any in-world text. `studio/FILMCRAFT.md` and the two prompt agents are where the product lives; `edit.txt` for Santa is the proven grammar. Prompt expansion is on and `actual_prompt` usually isn't returned, so you can't yet see what Wan actually ran.
+- **No preview gate means the first thing a user sees is paid.** Upload quality checks are your only defence before money changes hands, so they need to be strict — and you need a bad-render policy written down before launch, not after the first complaint. The 20-render batch gives you the number to write it against.
+- **Breadth of likeness.** Two young men. Nothing else measured.
+- **Where templates come from.** The studio pipeline works, and each take is ~$2. Three or four genuinely good ones is your actual product; everything else here is the machine that runs them.
+- **Who is the buyer?** Direct consumers sharing to a group chat, or something else? Doesn't change the MVP, changes everything after it.

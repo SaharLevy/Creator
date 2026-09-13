@@ -1,7 +1,7 @@
 ---
 title: Santa Fireplace Oops
 slug: santa-fireplace-oops
-status: prompts
+status: rendered
 format: 9:16 · up to three shots
 duration: 15
 characters: 1

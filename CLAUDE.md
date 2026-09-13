@@ -7,18 +7,26 @@ Solo developer. Pre-MVP — nothing is in production yet.
 
 ## The one paragraph that explains everything
 
-Source footage is authored **once, by hand**. A user's render is an **edit** of
-that footage, not a generation from scratch — so every customer gets identical
-cinematography and the only variable is the faces.
+Source footage is authored **once**, in `studio/`: an idea becomes a story,
+the story becomes a generation prompt, and Wan 3.0 renders the clip with a
+placeholder person in it. That clip, trimmed to whole seconds, *is* the
+template. A user's render is an **edit** of it, not a generation from scratch
+— so every customer gets identical cinematography and the only variable is
+the face.
 
-Their photos become a **character sheet** at character creation. The sheet, the
-source video and an edit-phrased prompt go to the model in one paid call.
-FFmpeg then draws names and lays licensed audio on top, for free.
+Their photos become a **character sheet** at character creation: one
+gpt-image-2.5 call, four clean views (face, front, side, back) on white, cut
+into four PNGs. The panels, the source video and an edit-phrased prompt go
+to Wan in one paid call. FFmpeg then draws names and lays licensed audio on
+top, for free.
 
-**Raw photos never reach the video vendor.** Seedance rejects reference images
-its classifier reads as a real person, and that filter is at the model layer
-where no vendor can disable it. An AI-generated portrait passes. That is what
-the sheet is for, and why it is not optional.
+The sheet is a **consistency** tool, not a moderation workaround. The same
+four files go into every render of that person, so identity does not drift
+between templates. (It began as a workaround — Seedance refused real faces —
+but Wan accepts them; the sheet stays because it works, not because it must.)
+
+One replaceable character per template for MVP. Multi-character edits were
+never tested on Wan.
 
 ## Layout
 
@@ -106,15 +114,23 @@ Six files per model: `router.ts` `manager.ts` `repo.ts` `model.ts` `types.ts`
   ~10–15s. Verify, mark the job, enqueue, return 200. Download nothing inline.
 - **Finalize downloads before anything else.** Vendor output URLs expire, some
   within 24 hours. Share links are permanent.
-- **Prompts are built at run time**, from the resolved reference order.
-  `@Image1` indices shift with character count, so a static template string
-  will map faces to the wrong people.
-- **Prompts must be phrased as an edit of `@Video1`.** That phrasing is what
-  puts the model in editing mode. Worded any other way it generates a new clip
-  around the references — same endpoint, silently wrong output.
+- **Prompts are built at run time**, from the resolved reference order. Wan
+  cites references positionally — `Image 1`, `Video 1`, no `@` — and the
+  indices shift with reference count, so a static string maps panels to the
+  wrong slots.
+- **Prompts must be phrased as an edit of `Video 1`.** Wan has no edit
+  endpoint; `reference-to-video` edits only because the prompt says "Edit
+  Video 1 … everything else exactly as in Video 1". Worded any other way it
+  generates a new clip around the references — same endpoint, silently wrong.
+  `studio/ideas/santa-fireplace-oops/edit.txt` is the proven grammar.
 - **Assert the returned video's duration** against the template's authored
-  length. If it differs, every overlay timing is wrong and it looks like an
-  FFmpeg bug. Fail `duration_mismatch`.
+  length, with a ±0.1s tolerance — Wan returned 15.02s for 15. Outside that,
+  every overlay timing is wrong and it looks like an FFmpeg bug. Fail
+  `duration_mismatch`. Finalize then trims the export to the exact length
+  with `-t` during the overlay encode.
+- **Prompt expansion is on** (`enable_prompt_expansion`). The vendor rewrites
+  the prompt; the response's `actual_prompt` is recorded on the render step
+  when present. Read that before blaming the model.
 - **`VENDOR_MAX_CONCURRENCY` is an env var.** It starts at 2 on a new vendor
   account. Never a constant.
 - **Redis needs `--maxmemory-policy noeviction`** or BullMQ silently fails jobs.
@@ -128,17 +144,24 @@ Six files per model: `router.ts` `manager.ts` `repo.ts` `model.ts` `types.ts`
 
 ## Current state
 
-**Vendor undecided.** Two candidates carry both Seedance 2.5 and an image model
-for sheets under one key. The choice comes from a P1 bake-off measured on
-moderation pass rate and cost per _usable_ render, not headline price per
-second. Keep the losing adapter in the repo.
+**P1 is closed (2026-09-13).** The full loop ran end to end:
+`location` plate → `wan-ref` authored the Santa clip → `sheet` + `sheet-split`
+made a second person's panels → `wan` replaced the man in the clip with him.
+Likeness, cuts, spoken lines and audio all held.
 
-**Two P1 questions are unanswered and everything depends on them:**
+**Vendor: Wan 3.0 (`alibaba/wan-3.0-prime/reference-to-video`) on fal.**
+fal is the gateway, Wan the model. One adapter for now; a fallback is either
+another model on fal or Wan on another gateway, and the adapter boundary
+exists so both are cheap. Sheets: `openai/gpt-image-2.5/flare/edit`, also on fal.
 
-1. Does the image model accept a real photo and return a usable sheet?
-2. Does that sheet clear Seedance's face filter?
+**History, so nobody re-tests it:** Seedance 2.5 refuses any photoreal human
+in any input (verified 2026-09-10, five-probe experiment, filter is
+ByteDance's own). Kling o3 accepted the same references and raw photos
+(2026-09-10) but Wan was chosen for quality. The spike in
+`server/scripts/spike-fal.ts` carries every call that was tried.
 
-Do not build around either outcome until they are tested.
+**Building now:** the render pipeline (`server/src/video/`, `storage/`, models,
+queues, webhook, finalize). Plan: `~/.claude/plans/ok-since-our-p1-humble-orbit.md`.
 
 ## Docs
 
