@@ -6,10 +6,19 @@ import { model, Schema } from "mongoose";
  * whatever the character's current sheet is; this record is how an old
  * render stays explainable after the sheet or the template has moved on.
  */
+const jobCharacterSchema = new Schema(
+  {
+    characterId: { type: Schema.Types.ObjectId, ref: "Character", required: true },
+    generation: { type: Number, required: true },
+    sheetKeys: { type: [String], required: true },
+  },
+  { _id: false }
+);
+
 const jobInputsSchema = new Schema(
   {
     sourceVideoKey: { type: String, default: null },
-    sheetKeys: { type: [String], default: [] },
+    characters: { type: [jobCharacterSchema], default: [] },
     photoKeys: { type: [String], default: [] },
   },
   { _id: false }

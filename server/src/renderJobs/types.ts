@@ -1,4 +1,4 @@
-import type { HydratedDocument, InferSchemaType } from "mongoose";
+import type { HydratedDocument, InferRawDocTypeFromSchema, InferSchemaType } from "mongoose";
 import type { renderJobSchema } from "./model.js";
 
 export type {
@@ -9,4 +9,4 @@ export type {
 } from "@creator/shared";
 
 export type RenderJobDoc = HydratedDocument<InferSchemaType<typeof renderJobSchema>>;
-export type RenderJobData = InferSchemaType<typeof renderJobSchema>;
+export type RenderJobData = Omit<InferRawDocTypeFromSchema<typeof renderJobSchema>, "_id">;

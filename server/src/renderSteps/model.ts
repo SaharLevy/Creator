@@ -8,7 +8,9 @@ export const RENDER_STEP_STATUSES = ["queued", "submitted", "completed", "failed
  * `vendorRequestId` is how it finds what finished — and so a retry can
  * resume at the lowest unfinished index instead of re-paying for a step
  * that succeeded. `actualPrompt` is the vendor's rewrite of the prompt,
- * when it reports one; read it before blaming the model.
+ * when it reports one; read it before blaming the model. `vendorRequestId`
+ * has no default on purpose: the sparse unique index skips a missing field
+ * but treats an explicit null as a value, and two nulls collide.
  */
 const renderStepSchema = new Schema(
   {
@@ -17,7 +19,7 @@ const renderStepSchema = new Schema(
     type: { type: String, enum: ["edit", "ffmpeg", "sheet"], required: true },
     status: { type: String, enum: RENDER_STEP_STATUSES, required: true, default: "queued" },
     model: { type: String, default: null },
-    vendorRequestId: { type: String, default: null },
+    vendorRequestId: { type: String },
     prompt: { type: String, default: null },
     actualPrompt: { type: String, default: null },
     artifactKey: { type: String, default: null },

@@ -1,4 +1,4 @@
-import type { HydratedDocument, InferSchemaType } from "mongoose";
+import type { HydratedDocument, InferRawDocTypeFromSchema, InferSchemaType } from "mongoose";
 import type { overlayConfigSchema, pipelineSnapshotSchema, projectSchema } from "./model.js";
 
 export type {
@@ -8,6 +8,6 @@ export type {
 } from "@creator/shared";
 
 export type ProjectDoc = HydratedDocument<InferSchemaType<typeof projectSchema>>;
-export type ProjectData = InferSchemaType<typeof projectSchema>;
+export type ProjectData = Omit<InferRawDocTypeFromSchema<typeof projectSchema>, "_id">;
 export type OverlayConfig = InferSchemaType<typeof overlayConfigSchema>;
 export type PipelineSnapshot = InferSchemaType<typeof pipelineSnapshotSchema>;
