@@ -21,13 +21,13 @@ export class DiskStorage implements Storage {
     this.root = resolve(root);
   }
 
-  async putFile(key: string, localPath: string): Promise<void> {
+  async putFile(key: string, localPath: string, _contentType: string): Promise<void> {
     const target = this.pathOf(key);
     await mkdir(dirname(target), { recursive: true });
     await copyFile(localPath, target);
   }
 
-  async putBytes(key: string, bytes: Buffer): Promise<void> {
+  async putBytes(key: string, bytes: Buffer, _contentType: string): Promise<void> {
     const target = this.pathOf(key);
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, bytes);
@@ -38,11 +38,11 @@ export class DiskStorage implements Storage {
     await copyFile(this.pathOf(key), localPath);
   }
 
-  async signedGetUrl(key: string): Promise<string> {
+  async signedGetUrl(key: string, _ttlSeconds: number): Promise<string> {
     return pathToFileURL(this.pathOf(key)).href;
   }
 
-  async signedPutUrl(): Promise<string> {
+  async signedPutUrl(_key: string, _contentType: string, _ttlSeconds: number): Promise<string> {
     throw new Error("DiskStorage cannot mint upload URLs; use R2 for direct uploads.");
   }
 

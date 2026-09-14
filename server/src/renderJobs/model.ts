@@ -1,0 +1,54 @@
+import { failureCodeSchema, renderJobKindSchema, renderJobStatusSchema } from "@creator/shared";
+import { model, Schema } from "mongoose";
+
+/**
+ * What was actually sent, frozen on the job. A re-render is a new job with
+ * whatever the character's current sheet is; this record is how an old
+ * render stays explainable after the sheet or the template has moved on.
+ */
+const jobInputsSchema = new Schema(
+  {
+    sourceVideoKey: { type: String, default: null },
+    sheetKeys: { type: [String], default: [] },
+    photoKeys: { type: [String], default: [] },
+  },
+  { _id: false }
+);
+
+/**
+ * One attempt. A project is the order; a job is one trip to the kitchen.
+ * `kind` branches the worker — a sheet job and a render job cost different
+ * amounts and fail differently — so `projectId` is set on renders and
+ * `characterId` on sheets. `creditsHeld` is what a refund gives back: never
+ * recomputed from the template, whose price may have changed. `startedAt`
+ * is the stuck-job sweeper's input.
+ */
+const renderJobSchema = new Schema(
+  {
+    kind: { type: String, enum: renderJobKindSchema.options, required: true },
+    projectId: { type: Schema.Types.ObjectId, ref: "Project", default: null, index: true },
+    characterId: { type: Schema.Types.ObjectId, ref: "Character", default: null, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    provider: { type: String, required: true },
+    status: {
+      type: String,
+      enum: renderJobStatusSchema.options,
+      required: true,
+      default: "queued",
+    },
+    creditsHeld: { type: Number, required: true, default: 0 },
+    estimatedCostUsd: { type: Number, default: null },
+    billableUnits: { type: Number, default: null },
+    failureCode: { type: String, enum: [...failureCodeSchema.options, null], default: null },
+    failureDetail: { type: String, default: null },
+    inputs: { type: jobInputsSchema, required: true },
+    startedAt: { type: Date, default: null },
+    finishedAt: { type: Date, default: null },
+  },
+  { timestamps: true }
+);
+
+renderJobSchema.index({ status: 1, startedAt: 1 });
+
+export const RenderJob = model("RenderJob", renderJobSchema);
+export { renderJobSchema };

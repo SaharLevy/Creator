@@ -1,0 +1,72 @@
+import {
+  failureCodeSchema,
+  overlayPositionSchema,
+  projectStatusSchema,
+  resolutionSchema,
+} from "@creator/shared";
+import { model, Schema } from "mongoose";
+import { pipelineStepSchema } from "../templates/model.js";
+
+/**
+ * The free layer. Change anything here and FFmpeg redraws over the stored
+ * master — no AI, no charge. `fadeInAt` becomes `enable='gte(t,N)'`.
+ */
+const overlayConfigSchema = new Schema(
+  {
+    line1: { type: String, required: true },
+    line2: { type: String, required: true },
+    font: { type: String, required: true },
+    color: { type: String, required: true },
+    position: { type: String, enum: overlayPositionSchema.options, required: true },
+    fadeInAt: { type: Number, required: true },
+  },
+  { _id: false }
+);
+
+/**
+ * A copy of the template's recipe at the moment the project was made. In
+ * March they render and share a link; in June the template improves; in
+ * July they re-render — without this they would get a different video. Same
+ * reason an invoice stores the price paid rather than pointing at today's.
+ */
+const pipelineSnapshotSchema = new Schema(
+  {
+    sourceVideoKey: { type: String, required: true },
+    durationSeconds: { type: Number, required: true },
+    resolution: { type: String, enum: resolutionSchema.options, required: true },
+    aspectRatio: { type: String, enum: ["9:16", "16:9", "1:1"], required: true },
+    seed: { type: Number, required: true },
+    audio: { type: Boolean, required: true },
+    steps: { type: [pipelineStepSchema], required: true },
+  },
+  { _id: false }
+);
+
+/**
+ * One user's video. `characterIds` is ordered — the prompt refers to
+ * `character:0`, `character:1` — and holds one id for MVP. `shareSlug` lives
+ * here rather than on the job so a re-render never breaks a link already
+ * sent. `status` mirrors the latest job so the projects page is one query;
+ * it is written from one manager function only.
+ */
+const projectSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    templateId: { type: Schema.Types.ObjectId, ref: "Template", required: true },
+    templateVersion: { type: Number, required: true },
+    pipelineSnapshot: { type: pipelineSnapshotSchema, required: true },
+    characterIds: { type: [Schema.Types.ObjectId], ref: "Character", required: true },
+    fieldValues: { type: Map, of: String, required: true, default: {} },
+    overlayConfig: { type: overlayConfigSchema, default: null },
+    masterKey: { type: String, default: null },
+    exportKey: { type: String, default: null },
+    posterKey: { type: String, default: null },
+    shareSlug: { type: String, required: true, unique: true },
+    status: { type: String, enum: projectStatusSchema.options, required: true, default: "draft" },
+    failureCode: { type: String, enum: [...failureCodeSchema.options, null], default: null },
+  },
+  { timestamps: true }
+);
+
+export const Project = model("Project", projectSchema);
+export { overlayConfigSchema, pipelineSnapshotSchema, projectSchema };
