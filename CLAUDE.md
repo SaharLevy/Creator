@@ -38,14 +38,18 @@ CreatorApp/
     src/<model>/schemas.ts     zod, API response shape
   server/
     src/
-      index.ts           HTTP entrypoint
-      worker.ts          queue entrypoint — same codebase
-      config/            db.ts
-      utils/             validate.ts, errorHandler.ts, customErrors.ts, validators.ts
+      index.ts           HTTP entrypoint (listens); app.ts builds the app
+      worker.ts          queue entrypoint — same codebase, two BullMQ workers + reconciler
+      config/            db.ts, queues.ts
+      utils/             validate.ts, errorHandler.ts, customErrors.ts, validators.ts, download.ts
       video/             VideoProvider + adapters (server only); getProvider()
       media/             ffmpeg/ffprobe: probe, sheet split, overlay
       storage/           Storage interface + adapters (R2 in prod, disk in dev)
+      webhooks/          router.ts — vendor webhook, raw body, mounted first
+      renderJobs/        the lifecycle lives in its manager.ts; prompt.ts builds prompts
       <model>/           one folder per model
+    prompts/             sheet.txt — the character-sheet prompt
+    fonts/               overlay fonts (OFL), named in media/overlay.ts FONTS
     test/                mirrors src/ — setup/mongo.ts, <model>/*.test.ts
   studio/                template authoring — FILMCRAFT.md rules, ideas/<slug>/
                          (idea → story → prompts via /idea and /produce)
