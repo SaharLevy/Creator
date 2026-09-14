@@ -1,0 +1,102 @@
+import { randomUUID } from "node:crypto";
+import type {
+  EditRequest,
+  JobRef,
+  JobStatus,
+  SheetRequest,
+  Submitted,
+  VideoProvider,
+  WebhookEvent,
+} from "./provider.js";
+
+/**
+ * An in-memory vendor for tests and dry runs. Every job completes on the
+ * next `getStatus` call unless a test scripted otherwise with `willFail` /
+ * `willRefuse`. `outputUrl` is whatever the test wants finalize to download
+ * — a `file://` path to a fixture, usually. Webhook verification accepts a
+ * body that says `{"request_id": "...", "status": "OK"}` and nothing else,
+ * so a route test can post one by hand.
+ */
+export class FakeProvider implements VideoProvider {
+  readonly name = "fake";
+
+  readonly submitted: Array<{
+    kind: "edit" | "sheet";
+    req: EditRequest | SheetRequest;
+    ref: JobRef;
+  }> = [];
+  outputUrl = "file:///fake/output.mp4";
+  sheetUrl = "file:///fake/sheet.png";
+  outputDurationSeconds: number | null = null;
+  willFail: string | null = null;
+  willRefuse = false;
+  pendingCalls = 0;
+
+  async submitEdit(req: EditRequest): Promise<Submitted> {
+    const ref = { providerJobId: randomUUID(), model: "fake/edit" };
+    this.submitted.push({ kind: "edit", req, ref });
+    return { ...ref, estimatedCostUsd: this.estimateCostUsd(req) };
+  }
+
+  async submitSheet(req: SheetRequest): Promise<Submitted> {
+    const ref = { providerJobId: randomUUID(), model: "fake/sheet" };
+    this.submitted.push({ kind: "sheet", req, ref });
+    return { ...ref, estimatedCostUsd: this.estimateCostUsd(req) };
+  }
+
+  async getStatus(ref: JobRef): Promise<JobStatus> {
+    if (this.pendingCalls > 0) {
+      this.pendingCalls -= 1;
+      return { state: "running" };
+    }
+    if (this.willRefuse)
+      return {
+        state: "failed",
+        reason: "content_policy_violation",
+        refused: true,
+        billable: false,
+      };
+    if (this.willFail !== null)
+      return { state: "failed", reason: this.willFail, refused: false, billable: false };
+    if (ref.model === "fake/sheet")
+      return { state: "done", kind: "image", url: this.sheetUrl, billableUnits: 1 };
+    return {
+      state: "done",
+      kind: "video",
+      url: this.outputUrl,
+      durationSeconds: this.outputDurationSeconds,
+      actualPrompt: null,
+      billableUnits: 1,
+    };
+  }
+
+  async verifyWebhook(rawBody: Buffer): Promise<WebhookEvent | null> {
+    try {
+      const body = JSON.parse(rawBody.toString("utf8")) as {
+        request_id?: string;
+        status?: string;
+        error?: string;
+      };
+      if (typeof body.request_id !== "string") return null;
+      return {
+        providerJobId: body.request_id,
+        ok: body.status === "OK",
+        error: body.error ?? null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  estimateCostUsd(req: EditRequest | SheetRequest): number {
+    return "durationSeconds" in req ? req.durationSeconds * 0.1 : 0.1;
+  }
+
+  reset(): void {
+    this.submitted.length = 0;
+    this.willFail = null;
+    this.willRefuse = false;
+    this.pendingCalls = 0;
+    this.outputDurationSeconds = null;
+  }
+}

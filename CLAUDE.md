@@ -42,7 +42,8 @@ CreatorApp/
       worker.ts          queue entrypoint — same codebase
       config/            db.ts
       utils/             validate.ts, errorHandler.ts, customErrors.ts, validators.ts
-      video/             VideoProvider + adapters (server only)
+      video/             VideoProvider + adapters (server only); getProvider()
+      media/             ffmpeg/ffprobe: probe, sheet split, overlay
       storage/           Storage interface + adapters (R2 in prod, disk in dev)
       <model>/           one folder per model
     test/                mirrors src/ — setup/mongo.ts, <model>/*.test.ts
@@ -59,7 +60,9 @@ Six files per model: `router.ts` `manager.ts` `repo.ts` `model.ts` `types.ts`
 `creditLedger`) get five — no `router.ts`.
 
 - **Static classes.** `export class Manager { static getX() {} }`. Never
-  `new Manager()`. No dependency injection.
+  `new Manager()`. No dependency injection. The two exceptions are the
+  swappable adapters — `video/` and `storage/` expose one instance behind an
+  interface (`getProvider()`), picked by env, so tests can install a fake.
 - **Generic names.** `Manager` and `Repo`, not `CharacterManager`. The import
   path namespaces them. Across slices, alias:
   `import { Manager as ProjectManager } from '../projects/manager.js'`.
