@@ -1,4 +1,6 @@
 import { createHash, createPublicKey, verify as verifySignature } from "node:crypto";
+import { openAsBlob } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { ApiError, createFalClient, ValidationError } from "@fal-ai/client";
 import type {
   EditRequest,
@@ -82,8 +84,8 @@ export class FalProvider implements VideoProvider {
       audio: req.audio,
       enable_prompt_expansion: true,
       enable_thinking: false,
-      reference_image_urls: req.referenceImageUrls,
-      reference_video_urls: [req.sourceVideoUrl],
+      reference_image_urls: await this.reachable(req.referenceImageUrls),
+      reference_video_urls: await this.reachable([req.sourceVideoUrl]),
       ...req.vendorOptions,
     };
     if (req.seed !== null) input.seed = req.seed;
@@ -109,7 +111,7 @@ export class FalProvider implements VideoProvider {
     const { request_id } = await this.client().queue.submit(SHEET_ENDPOINT, {
       input: {
         prompt: req.prompt,
-        image_urls: req.photoUrls,
+        image_urls: await this.reachable(req.photoUrls),
         image_size: req.size,
         quality: req.quality,
         output_format: "png",
@@ -243,6 +245,27 @@ export class FalProvider implements VideoProvider {
     return SHEET_USD[req.quality];
   }
 
+  /**
+   * The vendor fetches inputs over HTTPS. In production those are signed R2
+   * URLs and pass straight through. With disk storage in dev they are
+   * `file://` URLs, which fal cannot reach — so the bytes are pushed to
+   * fal's own temporary storage first, exactly as the spike did, and the
+   * URL it hands back is used instead.
+   */
+  private async reachable(urls: string[]): Promise<string[]> {
+    const out: string[] = [];
+    for (const url of urls) {
+      if (!url.startsWith("file://")) {
+        out.push(url);
+        continue;
+      }
+      const path = fileURLToPath(url);
+      const blob = await openAsBlob(path, { type: mimeOf(path) });
+      out.push(await this.client().storage.upload(blob));
+    }
+    return out;
+  }
+
   private client(customFetch?: typeof fetch) {
     return createFalClient({
       credentials: this.credentials,
@@ -286,4 +309,13 @@ function failureOf(err: unknown): JobStatus {
     refused: false,
     billable: false,
   };
+}
+
+function mimeOf(path: string): string {
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".mp4")) return "video/mp4";
+  if (lower.endsWith(".mov")) return "video/quicktime";
+  return "image/jpeg";
 }

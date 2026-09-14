@@ -1,0 +1,26 @@
+/**
+ * Object storage behind one interface, the same way the vendor sits behind
+ * `VideoProvider`. Keys are paths (`uploads/<userId>/<assetId>.jpg`), never
+ * URLs — a URL is minted at the point of use with a TTL and thrown away.
+ *
+ * Two adapters: `s3.ts` for Cloudflare R2 (S3-compatible, zero egress, which
+ * matters because every share-link view is egress) and `disk.ts` for dev
+ * and tests. On disk a "signed URL" is a `file://` path; the fal adapter
+ * recognises those and uploads the bytes to the vendor's own temporary
+ * storage, so a dev machine needs no bucket.
+ */
+export interface Storage {
+  readonly name: string;
+  /** Write a local file to `key`. Overwrites. */
+  putFile(key: string, localPath: string, contentType: string): Promise<void>;
+  /** Write bytes to `key`. Overwrites. */
+  putBytes(key: string, bytes: Buffer, contentType: string): Promise<void>;
+  /** Download `key` to a local file — finalize's first step, before anything expires. */
+  getToFile(key: string, localPath: string): Promise<void>;
+  /** A URL the vendor or a browser can GET for `ttlSeconds`. */
+  signedGetUrl(key: string, ttlSeconds: number): Promise<string>;
+  /** A URL a browser can PUT one file to, for direct-to-storage upload. */
+  signedPutUrl(key: string, contentType: string, ttlSeconds: number): Promise<string>;
+  exists(key: string): Promise<boolean>;
+  delete(key: string): Promise<void>;
+}

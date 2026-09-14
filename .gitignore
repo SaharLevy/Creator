@@ -10,3 +10,4 @@ dist/
 # in git. The README is the only tracked file in that folder.
 server/scripts/fixtures/*
 !server/scripts/fixtures/README.md
+.storage/
