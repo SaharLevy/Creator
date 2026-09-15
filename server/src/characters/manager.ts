@@ -4,7 +4,7 @@ import { Manager as RenderJobManager } from "../renderJobs/manager.js";
 import type { RenderJobDoc } from "../renderJobs/types.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../utils/customErrors.js";
 import { Repo } from "./repo.js";
-import type { CharacterDoc } from "./types.js";
+import type { CharacterDoc, CharacterResponse } from "./types.js";
 
 export const MIN_USABLE_PHOTOS = 3;
 
@@ -78,7 +78,32 @@ export class Manager {
     );
   }
 
+  static async rename(character: CharacterDoc, label: string): Promise<CharacterDoc> {
+    const updated = await Repo.rename(character._id, label);
+    if (updated === null) throw new NotFoundError("Character not found", "character_not_found");
+    return updated;
+  }
+
   static async remove(character: CharacterDoc): Promise<void> {
     await Repo.softDelete(character._id);
+  }
+
+  /** `sheetKeys` stays server-side: the sheet is for the vendor, not the browser. */
+  static toResponse(character: CharacterDoc): CharacterResponse {
+    return {
+      _id: character._id.toString(),
+      userId: character.userId.toString(),
+      label: character.label,
+      assetIds: character.assetIds.map((id) => id.toString()),
+      photoCount: character.photoCount,
+      status: character.status,
+      generation: character.generation,
+      consent: {
+        acceptedAt: character.consent.acceptedAt.toISOString(),
+        wording: character.consent.wording,
+      },
+      deletedAt: character.deletedAt?.toISOString() ?? null,
+      createdAt: character.createdAt.toISOString(),
+    };
   }
 }

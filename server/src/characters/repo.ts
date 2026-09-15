@@ -15,6 +15,15 @@ export class Repo {
     return Character.find({ userId, deletedAt: null }).sort({ createdAt: -1 }).exec();
   }
 
+  static async usesAsset(assetId: string | Types.ObjectId): Promise<boolean> {
+    const hit = await Character.exists({ assetIds: assetId, deletedAt: null }).exec();
+    return hit !== null;
+  }
+
+  static rename(id: string | Types.ObjectId, label: string): Promise<CharacterDoc | null> {
+    return Character.findByIdAndUpdate(id, { label }, { returnDocument: "after" }).exec();
+  }
+
   static create(
     data: Omit<CharacterData, "createdAt" | "updatedAt" | "deletedAt">
   ): Promise<CharacterDoc> {

@@ -5,6 +5,7 @@ export type {
   OverlayConfig as OverlayConfigResponse,
   Project as ProjectResponse,
   ProjectStatus,
+  PublicProject as PublicProjectResponse,
 } from "@creator/shared";
 
 export type ProjectDoc = HydratedDocument<InferSchemaType<typeof projectSchema>>;

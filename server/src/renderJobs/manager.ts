@@ -18,7 +18,7 @@ import { getProvider } from "../video/index.js";
 import type { WebhookEvent } from "../video/provider.js";
 import { buildEditPrompt } from "./prompt.js";
 import { Repo } from "./repo.js";
-import type { FailureCode, RenderJobDoc } from "./types.js";
+import type { FailureCode, RenderJobDoc, RenderJobStatusResponse } from "./types.js";
 
 /**
  * The job lifecycle, called from three places: the API (create), the
@@ -83,6 +83,33 @@ export class Manager {
         type: step.type,
       }))
     );
+    await ProjectRepo.setStatus(project._id, "rendering");
+    await enqueueRender({ jobId: job._id.toString() });
+    return job;
+  }
+
+  /**
+   * The free path: redraw the overlay over the stored master. One ffmpeg
+   * step at index 0, so `collectFfmpeg` finds no previous step and falls
+   * back to `project.masterKey`. No vendor call, no credits.
+   */
+  static async createReExportJob(project: ProjectDoc): Promise<RenderJobDoc> {
+    if (project.masterKey == null) throw new Error(`Project ${project._id} has no master`);
+    const job = await Repo.create({
+      kind: "render",
+      projectId: project._id,
+      characterId: null,
+      userId: project.userId,
+      provider: getProvider().name,
+      status: "queued",
+      creditsHeld: 0,
+      estimatedCostUsd: null,
+      billableUnits: null,
+      failureCode: null,
+      failureDetail: null,
+      inputs: { sourceVideoKey: project.masterKey, characters: [], photoKeys: [] },
+    });
+    await StepRepo.createMany([{ jobId: job._id, stepIndex: 0, type: "ffmpeg" }]);
     await ProjectRepo.setStatus(project._id, "rendering");
     await enqueueRender({ jobId: job._id.toString() });
     return job;
@@ -256,6 +283,19 @@ export class Manager {
       }
     }
     return { polled, timedOut };
+  }
+
+  /** What `GET /projects/:id/status` shows. `failureDetail` stays out — it is a vendor message, not a user one. */
+  static toStatusResponse(job: RenderJobDoc): RenderJobStatusResponse {
+    return {
+      jobId: job._id.toString(),
+      kind: job.kind,
+      status: job.status,
+      failureCode: job.failureCode ?? null,
+      startedAt: job.startedAt?.toISOString() ?? null,
+      finishedAt: job.finishedAt?.toISOString() ?? null,
+      createdAt: job.createdAt.toISOString(),
+    };
   }
 
   static async failJob(job: RenderJobDoc, code: FailureCode, detail: string | null): Promise<void> {

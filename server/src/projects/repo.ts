@@ -54,4 +54,15 @@ export class Repo {
   ): Promise<ProjectDoc | null> {
     return Project.findByIdAndUpdate(id, { overlayConfig }, { returnDocument: "after" }).exec();
   }
+
+  static setFieldValues(
+    id: string | Types.ObjectId,
+    fieldValues: Record<string, string>
+  ): Promise<ProjectDoc | null> {
+    return Project.findByIdAndUpdate(id, { fieldValues }, { returnDocument: "after" }).exec();
+  }
+
+  static async delete(id: string | Types.ObjectId): Promise<void> {
+    await Project.deleteOne({ _id: id }).exec();
+  }
 }

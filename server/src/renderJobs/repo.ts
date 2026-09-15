@@ -54,4 +54,8 @@ export class Repo {
   static listByProject(projectId: string | Types.ObjectId): Promise<RenderJobDoc[]> {
     return RenderJob.find({ projectId }).sort({ createdAt: -1 }).exec();
   }
+
+  static findLatestByProject(projectId: string | Types.ObjectId): Promise<RenderJobDoc | null> {
+    return RenderJob.findOne({ projectId }).sort({ createdAt: -1 }).exec();
+  }
 }
