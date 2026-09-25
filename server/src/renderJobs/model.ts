@@ -28,9 +28,12 @@ const jobInputsSchema = new Schema(
  * One attempt. A project is the order; a job is one trip to the kitchen.
  * `kind` branches the worker — a sheet job and a render job cost different
  * amounts and fail differently — so `projectId` is set on renders and
- * `characterId` on sheets. `creditsHeld` is what a refund gives back: never
- * recomputed from the template, whose price may have changed. `startedAt`
- * is the stuck-job sweeper's input.
+ * `characterId` on sheets. `provider` is the adapter it was submitted on; a
+ * job is never asked about on a different one. `creditsHeld` is what a
+ * refund gives back: never recomputed from the template, whose price may
+ * have changed. `estimatedCostUsd` and `billableUnits` are the steps' sums,
+ * written when the job completes. Stuck work is found through
+ * `renderSteps.submittedAt`, not here.
  */
 const renderJobSchema = new Schema(
   {
@@ -56,8 +59,6 @@ const renderJobSchema = new Schema(
   },
   { timestamps: true }
 );
-
-renderJobSchema.index({ status: 1, startedAt: 1 });
 
 export const RenderJob = model("RenderJob", renderJobSchema);
 export { renderJobSchema };

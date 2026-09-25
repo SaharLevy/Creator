@@ -77,11 +77,12 @@ Five moving parts. The only piece that isn't obvious is Redis, and it's required
 | `export.mp4` | FFmpeg: master + `overlayConfig` | Every time they touch an overlay control. Overwritten. What they think the video is. |
 | `poster.jpg` | FFmpeg: one frame of the export | With the export. Share thumbnail and WhatsApp link card. |
 
-The editable layer is just a document on the project:
+The editable layer is the project's words plus one style document:
 
-overlayConfig: { line1: "Noam", line2: "Christmas 2026", font: "playfair", color: "#F5E6C8", position: "lower-third", fadeInAt: 4.2 }
+fieldValues: { name: "Noam", date: "Christmas 2026" }
+overlayConfig: { font: "playfair", color: "#F5E6C8", position: "lower-third", fadeInAt: 4.2 }
 
-The worker builds the FFmpeg filter from that config — never hand-written. `fadeInAt` becomes `enable='gte(t,4.2)'`: draw only from 4.2 seconds on, once the camera has settled. Set per template, since you know your own footage.
+The template's `lineFields: ["name", "date"]` says which words go on which line, so the text exists in one place. The worker builds the FFmpeg filter from these — never hand-written. `fadeInAt` becomes `enable='gte(t,4.2)'`: draw only from 4.2 seconds on, once the camera has settled. Set per template, since you know your own footage.
 
 Re-export is: load project, build filter, run FFmpeg, upload. Whereas changing a diegetic field means a whole new master — same form, different price.
 
@@ -168,7 +169,7 @@ Same output, now durable, resumable and safe to run concurrently. Still no UI.
 - [ ] Encode the Santa template as a pipeline document by hand; drive the worker from it
 - [ ] Prompt builder: `edit.txt` + resolved reference order → the prompt, at run time. `Image 1..4`, `Video 1`, no `@`
 - [ ] Webhook endpoint with `express.raw()`: verify fal's ED25519 signature, mark the step, enqueue finalize, return 200. Nothing slow inside it
-- [ ] Cron reconciler for stuck jobs, polling by `providerJobId` — also how dev works without a public URL
+- [ ] Cron reconciler for stuck jobs, polling steps by `vendorRequestId` — also how dev works without a public URL
 - [ ] **Finalize downloads to storage first.** Then assert duration (±0.1s), then FFmpeg: overlay from `overlayConfig` and `-t durationSeconds` in one encode → `export.mp4` + `poster.jpg`
 - [ ] Failure codes wired through to something a user could read
 - [ ] Fire twenty jobs at once from a script and confirm none are dropped. That run doubles as the usable-rate measurement
@@ -180,7 +181,7 @@ Before any public UI. An unmetered generate button drains your vendor balance in
 - [ ] Credit ledger with atomic guarded deduction, modelling reserve → capture or release. The vendor returns an estimate at submit, not a final charge
 - [ ] Per-template cost resolved once at authoring time from the vendor rate, stored on the template. Wan bills output seconds only: prime $0.068 / $0.14 / $0.28 at 480p / 720p / 1080p
 - [ ] Refund on vendor_failed, nsfw, timeout and duration_mismatch — fal does not bill a failed request. Partial refund on ffmpeg_error, where the paid call already succeeded
-- [ ] Charge for sheet generation (~$0.14 cost), with one redo included. Making someone pay twice for a usable likeness of themselves is where they leave
+- [ ] Charge credits for every sheet (~$0.14 cost); no free redo (decided 2026-09-25). Open: whether the first sheet is free — decide after the demographics batch
 - [ ] Stripe checkout, one credit pack
 - [ ] Price so one purchase comfortably covers a retry. Run every tier at **100% utilisation**, not average — unused credits look like margin, but the heaviest users are reliable. A 20-render tier of 15s clips at 720p prime is ~$42/month of COGS before retries
 - [ ] Per-user rate limit on job creation

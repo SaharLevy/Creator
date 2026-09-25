@@ -113,7 +113,7 @@ async function main(): Promise<void> {
     ],
     pipeline: [
       { type: "edit", promptTemplate: toTemplate(editTxt) },
-      { type: "ffmpeg", overlayDefaults: { font: "playfair", color: "#F5E6C8", position: "lower-third", fadeInAt: 12 } },
+      { type: "ffmpeg", overlayDefaults: { lineFields: ["name", "date"], font: "playfair", color: "#F5E6C8", position: "lower-third", fadeInAt: 12 } },
     ],
   });
 

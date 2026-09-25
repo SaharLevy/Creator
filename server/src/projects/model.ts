@@ -1,4 +1,5 @@
 import {
+  aspectRatioSchema,
   failureCodeSchema,
   overlayPositionSchema,
   projectStatusSchema,
@@ -8,13 +9,13 @@ import { model, Schema } from "mongoose";
 import { pipelineStepSchema } from "../templates/model.js";
 
 /**
- * The free layer. Change anything here and FFmpeg redraws over the stored
- * master — no AI, no charge. `fadeInAt` becomes `enable='gte(t,N)'`.
+ * How the free layer looks. Change anything here and FFmpeg redraws over
+ * the stored master — no AI, no charge. The words are not stored here: they
+ * are `fieldValues`, placed by the template's `lineFields`. `fadeInAt`
+ * becomes `enable='gte(t,N)'`.
  */
 const overlayConfigSchema = new Schema(
   {
-    line1: { type: String, required: true },
-    line2: { type: String, required: true },
     font: { type: String, required: true },
     color: { type: String, required: true },
     position: { type: String, enum: overlayPositionSchema.options, required: true },
@@ -34,7 +35,7 @@ const pipelineSnapshotSchema = new Schema(
     sourceVideoKey: { type: String, required: true },
     durationSeconds: { type: Number, required: true },
     resolution: { type: String, enum: resolutionSchema.options, required: true },
-    aspectRatio: { type: String, enum: ["9:16", "16:9", "1:1"], required: true },
+    aspectRatio: { type: String, enum: aspectRatioSchema.options, required: true },
     seed: { type: Number, required: true },
     audio: { type: Boolean, required: true },
     steps: { type: [pipelineStepSchema], required: true },
@@ -44,7 +45,7 @@ const pipelineSnapshotSchema = new Schema(
 
 /**
  * One user's video. `characterIds` is ordered — the prompt refers to
- * `character:0`, `character:1` — and holds one id for MVP. `shareSlug` lives
+ * `{{face:0}}`, `{{face:1}}` — and holds one id for MVP. `shareSlug` lives
  * here rather than on the job so a re-render never breaks a link already
  * sent. `status` mirrors the latest job so the projects page is one query;
  * it is written from one manager function only.

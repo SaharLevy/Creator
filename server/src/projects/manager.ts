@@ -100,7 +100,8 @@ export class Manager {
 
 /**
  * Readable plus random: two people called Noam collide, and without the
- * suffix anyone could guess strangers' links from common names.
+ * suffix anyone could guess strangers' links from common names. Six bytes,
+ * so guessing even one common name's links is out of reach.
  */
 function shareSlugFor(name: string): string {
   const base =
@@ -109,5 +110,5 @@ function shareSlugFor(name: string): string {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 40) || "video";
-  return `${base}-${randomBytes(3).toString("hex")}`;
+  return `${base}-${randomBytes(6).toString("hex")}`;
 }

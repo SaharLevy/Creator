@@ -53,7 +53,6 @@ export class Manager {
       userId: new Types.ObjectId(userId),
       label: input.label,
       assetIds: usable.map((a) => a._id),
-      photoCount: usable.length,
       sheetKeys: [],
       status: "pending",
       generation: 1,
@@ -66,7 +65,7 @@ export class Manager {
     return { character, job };
   }
 
-  /** The included redo. A new sheet is a new generation; the old one is never overwritten. */
+  /** A new sheet is a new generation; the old one is never overwritten. */
   static async regenerateSheet(character: CharacterDoc): Promise<RenderJobDoc> {
     if (character.status === "pending") {
       throw new ConflictError("A sheet is already being generated", "sheet_in_progress");

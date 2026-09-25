@@ -23,7 +23,12 @@ export class Repo {
 
   static markSubmitted(
     id: string | Types.ObjectId,
-    fields: { model: string; vendorRequestId: string; prompt: string | null }
+    fields: {
+      model: string;
+      vendorRequestId: string;
+      prompt: string | null;
+      estimatedCostUsd: number | null;
+    }
   ): Promise<RenderStepDoc | null> {
     return RenderStep.findByIdAndUpdate(
       id,

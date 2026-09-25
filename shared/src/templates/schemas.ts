@@ -12,6 +12,10 @@ export type TemplateStatus = z.infer<typeof templateStatusSchema>;
 export const resolutionSchema = z.enum(["480p", "720p", "1080p"]);
 export type Resolution = z.infer<typeof resolutionSchema>;
 
+/** Sent to the vendor explicitly; `adaptive` exists but lets the model guess. */
+export const aspectRatioSchema = z.enum(["9:16", "16:9", "1:1"]);
+export type AspectRatio = z.infer<typeof aspectRatioSchema>;
+
 /**
  * `overlay` text is drawn by FFmpeg over the finished master — free, and
  * changeable forever. `diegetic` text is an object inside the world that the

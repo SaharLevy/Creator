@@ -9,16 +9,17 @@ export const overlayPositionSchema = z.enum(["upper-third", "centre", "lower-thi
 export type OverlayPosition = z.infer<typeof overlayPositionSchema>;
 
 /**
- * The free layer. Change anything here and FFmpeg redraws over the existing
- * master — no AI, no queue slot, no charge, about two seconds.
+ * How the free text layer looks. Change anything here and FFmpeg redraws
+ * over the existing master — no AI, no queue slot, no charge, about two
+ * seconds. The words are not here: they are the project's `fieldValues`,
+ * placed on lines by the template's `lineFields`, so the text lives in one
+ * place.
  *
  * `fadeInAt` becomes an FFmpeg `enable='gte(t,N)'` clause so the text appears
  * once the camera has settled. It is set per template, against footage whose
  * authored length is known.
  */
 export const overlayConfigSchema = z.object({
-  line1: z.string().max(80),
-  line2: z.string().max(80),
   font: z.string().min(1),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   position: overlayPositionSchema,
@@ -34,8 +35,8 @@ export type OverlayConfig = z.infer<typeof overlayConfigSchema>;
  * never shown, the export is reached through `GET /:id/download`, and the
  * snapshot is a server-side reproducibility record.
  *
- * `characterIds` order is load-bearing — the prompt refers to `character:0`
- * and `character:1` positionally.
+ * `characterIds` order is load-bearing — the prompt refers to `{{face:0}}`,
+ * `{{face:1}}` positionally.
  *
  * `shareSlug` lives on the project rather than the job, so re-rendering does
  * not break a link already sent to 200 guests.

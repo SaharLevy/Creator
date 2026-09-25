@@ -1,4 +1,5 @@
 import {
+  aspectRatioSchema,
   fieldInputTypeSchema,
   fieldKindSchema,
   occasionSchema,
@@ -26,12 +27,15 @@ const fieldSchema = new Schema(
 );
 
 /**
- * What FFmpeg draws when the user has not chosen yet. `fadeInAt` is set per
- * template against footage whose length is known — the text appears once
- * the camera has settled.
+ * What FFmpeg draws. `lineFields` names the field keys whose values go on
+ * the two lines, top first — the words always come from the project's
+ * `fieldValues`, never from a second copy. The style is the default until
+ * the user picks their own. `fadeInAt` is set per template against footage
+ * whose length is known — the text appears once the camera has settled.
  */
 const overlayDefaultsSchema = new Schema(
   {
+    lineFields: { type: [String], required: true },
     font: { type: String, required: true },
     color: { type: String, required: true },
     position: { type: String, enum: overlayPositionSchema.options, required: true },
@@ -70,7 +74,7 @@ const templateSchema = new Schema(
     costCredits: { type: Number, required: true },
     durationSeconds: { type: Number, required: true },
     resolution: { type: String, enum: resolutionSchema.options, required: true },
-    aspectRatio: { type: String, enum: ["9:16", "16:9", "1:1"], required: true },
+    aspectRatio: { type: String, enum: aspectRatioSchema.options, required: true },
     seed: { type: Number, required: true },
     audio: { type: Boolean, required: true, default: true },
     fieldSchema: { type: [fieldSchema], required: true },

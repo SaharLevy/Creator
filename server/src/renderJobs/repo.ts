@@ -24,11 +24,11 @@ export class Repo {
 
   static markCompleted(
     id: string | Types.ObjectId,
-    billableUnits: number | null
+    totals: { billableUnits: number | null; estimatedCostUsd: number | null }
   ): Promise<RenderJobDoc | null> {
     return RenderJob.findByIdAndUpdate(
       id,
-      { status: "completed", finishedAt: new Date(), billableUnits },
+      { ...totals, status: "completed", finishedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
   }
@@ -44,11 +44,6 @@ export class Repo {
       { status, failureCode, failureDetail, finishedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
-  }
-
-  /** The stuck-job sweeper's query: still processing, started before `before`. */
-  static listProcessingSince(before: Date): Promise<RenderJobDoc[]> {
-    return RenderJob.find({ status: "processing", startedAt: { $lte: before } }).exec();
   }
 
   static listByProject(projectId: string | Types.ObjectId): Promise<RenderJobDoc[]> {

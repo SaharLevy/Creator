@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Repo as CharacterRepo } from "../characters/repo.js";
 import type { CharacterDoc } from "../characters/types.js";
 import { enqueueFinalize, enqueueRender } from "../config/queues.js";
-import { posterFrame, renderExport } from "../media/overlay.js";
+import { type OverlaySpec, posterFrame, renderExport } from "../media/overlay.js";
 import { probeDuration } from "../media/probe.js";
 import { SHEET_PANELS, splitSheet } from "../media/sheetSplit.js";
 import { Repo as ProjectRepo } from "../projects/repo.js";
@@ -15,7 +15,7 @@ import type { RenderStepDoc } from "../renderSteps/types.js";
 import { getStorage } from "../storage/index.js";
 import { downloadToFile } from "../utils/download.js";
 import { getProvider } from "../video/index.js";
-import type { WebhookEvent } from "../video/provider.js";
+import type { VideoProvider, WebhookEvent } from "../video/provider.js";
 import { buildEditPrompt } from "./prompt.js";
 import { Repo } from "./repo.js";
 import type { FailureCode, RenderJobDoc } from "./types.js";
@@ -128,10 +128,10 @@ export class Manager {
     }
 
     const storage = getStorage();
-    const provider = getProvider();
     const webhookUrl = process.env.VENDOR_WEBHOOK_URL ?? null;
 
     try {
+      const provider = providerFor(job);
       if (step.type === "sheet") {
         const photoUrls = await Promise.all(
           job.inputs.photoKeys.map((k) => storage.signedGetUrl(k, SIGNED_URL_TTL_SECONDS))
@@ -145,6 +145,7 @@ export class Manager {
           model: submitted.model,
           vendorRequestId: submitted.providerJobId,
           prompt,
+          estimatedCostUsd: submitted.estimatedCostUsd,
         });
       } else {
         const project = await Manager.projectOf(job);
@@ -178,6 +179,7 @@ export class Manager {
           model: submitted.model,
           vendorRequestId: submitted.providerJobId,
           prompt: built.prompt,
+          estimatedCostUsd: submitted.estimatedCostUsd,
         });
       }
       if (job.status === "queued") await Repo.markProcessing(job._id);
@@ -275,7 +277,7 @@ export class Manager {
     if (step.vendorRequestId == null || step.model == null) {
       throw new Error(`Step ${step._id} was never submitted`);
     }
-    const status = await getProvider().getStatus({
+    const status = await providerFor(job).getStatus({
       providerJobId: step.vendorRequestId,
       model: step.model,
     });
@@ -359,7 +361,11 @@ export class Manager {
     await storage.getToFile(masterKey, masterPath);
 
     const defaults = project.pipelineSnapshot.steps[step.stepIndex]?.overlayDefaults ?? null;
-    const overlay = project.overlayConfig ?? overlayFromDefaults(project, defaults);
+    const style = project.overlayConfig ?? styleFromDefaults(defaults);
+    const overlay =
+      defaults !== null && style !== null
+        ? overlaySpec(defaults.lineFields, project.fieldValues, style)
+        : null;
     const durationSeconds = project.pipelineSnapshot.durationSeconds;
     await renderExport({ masterPath, outPath: exportPath, overlay, durationSeconds });
     await posterFrame(
@@ -373,19 +379,18 @@ export class Manager {
     await storage.putFile(exportKey, exportPath, "video/mp4");
     await storage.putFile(posterKey, posterPath, "image/jpeg");
     await ProjectRepo.setOutputs(project._id, { exportKey, posterKey });
-    if (project.overlayConfig == null && overlay !== null) {
-      await ProjectRepo.setOverlay(project._id, overlay);
+    if (project.overlayConfig == null && style !== null) {
+      await ProjectRepo.setOverlay(project._id, style);
     }
     await StepRepo.markCompleted(step._id, { artifactKey: exportKey });
     await enqueueRender({ jobId: job._id.toString() });
   }
 
   private static async completeJob(job: RenderJobDoc, steps: RenderStepDoc[]): Promise<void> {
-    const units = steps.reduce<number | null>(
-      (sum, s) => (s.billableUnits == null ? sum : (sum ?? 0) + s.billableUnits),
-      null
-    );
-    await Repo.markCompleted(job._id, units);
+    await Repo.markCompleted(job._id, {
+      billableUnits: sumOrNull(steps.map((s) => s.billableUnits)),
+      estimatedCostUsd: sumOrNull(steps.map((s) => s.estimatedCostUsd)),
+    });
     if (job.projectId != null) await ProjectRepo.setStatus(job.projectId, "complete");
   }
 
@@ -397,30 +402,55 @@ export class Manager {
   }
 }
 
-/**
- * First render of a project: no overlay chosen yet, so the template's
- * defaults plus the project's field values become the initial config.
- * `name` and `date` are the two conventional field keys; a template with
- * different keys gets empty lines until the user edits them.
- */
-function overlayFromDefaults(
-  project: ProjectDoc,
-  defaults: {
-    font: string;
-    color: string;
-    position: "upper-third" | "centre" | "lower-third";
-    fadeInAt: number;
-  } | null
-) {
+type OverlayStyle = Omit<OverlaySpec, "line1" | "line2">;
+type OverlayDefaults = OverlayStyle & { lineFields: string[] };
+
+/** First render of a project: no style chosen yet, so the template's is used and then saved. */
+function styleFromDefaults(defaults: OverlayDefaults | null): OverlayStyle | null {
   if (defaults === null) return null;
   return {
-    line1: project.fieldValues.get("name") ?? "",
-    line2: project.fieldValues.get("date") ?? "",
     font: defaults.font,
     color: defaults.color,
     position: defaults.position,
     fadeInAt: defaults.fadeInAt,
   };
+}
+
+/** The words come from `fieldValues`, placed on the lines the template names. */
+export function overlaySpec(
+  lineFields: string[],
+  fieldValues: Map<string, string>,
+  style: OverlayStyle
+): OverlaySpec {
+  const lineText = (i: number) => {
+    const key = lineFields[i];
+    return key === undefined ? "" : (fieldValues.get(key) ?? "");
+  };
+  return {
+    line1: lineText(0),
+    line2: lineText(1),
+    font: style.font,
+    color: style.color,
+    position: style.position,
+    fadeInAt: style.fadeInAt,
+  };
+}
+
+/**
+ * The adapter this job was submitted on. After a vendor switch, a job still
+ * in flight is failed with a clear reason rather than asked about on a
+ * vendor that never saw it.
+ */
+function providerFor(job: RenderJobDoc): VideoProvider {
+  const provider = getProvider();
+  if (provider.name !== job.provider) {
+    throw new Error(`Submitted on ${job.provider}, but the current provider is ${provider.name}`);
+  }
+  return provider;
+}
+
+function sumOrNull(values: Array<number | null | undefined>): number | null {
+  return values.reduce<number | null>((sum, v) => (v == null ? sum : (sum ?? 0) + v), null);
 }
 
 function messageOf(err: unknown): string {

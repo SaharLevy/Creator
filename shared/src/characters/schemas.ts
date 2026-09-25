@@ -25,12 +25,12 @@ export type Consent = z.infer<typeof consentSchema>;
  * the sheet is what goes to the video vendor, and the client has no use for
  * it.
  *
- * `generation` exists because sheets are immutable: regenerating writes a new
- * key and bumps the number, so re-rendering an old project reproduces the same
- * person rather than whoever the model invents this week.
+ * `generation` counts sheet versions: a new sheet goes under a new key and
+ * bumps it, never overwriting the old files. A re-render always uses the
+ * current sheet.
  *
- * Open: whether the user can see their own sheet. They pay for it and get one
- * free redo, so probably yes — in which case a `sheetUrl` goes here, signed and
+ * Open: whether the user can see their own sheet. They pay for it, so
+ * probably yes — in which case a `sheetUrl` goes here, signed and
  * short-lived, never the raw key. Undecided, so unbuilt.
  */
 export const characterSchema = z.object({
@@ -38,7 +38,6 @@ export const characterSchema = z.object({
   userId: objectIdString,
   label: z.string().min(1),
   assetIds: z.array(objectIdString),
-  photoCount: z.number().int().nonnegative(),
   status: characterStatusSchema,
   generation: z.number().int().positive(),
   consent: consentSchema,

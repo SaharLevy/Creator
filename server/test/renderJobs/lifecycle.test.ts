@@ -11,7 +11,7 @@ import { type FinalizeJob, type RendersJob, setQueuesForTest } from "../../src/c
 import { probeDuration } from "../../src/media/probe.js";
 import { Manager as ProjectManager } from "../../src/projects/manager.js";
 import { Repo as ProjectRepo } from "../../src/projects/repo.js";
-import { Manager } from "../../src/renderJobs/manager.js";
+import { Manager, overlaySpec } from "../../src/renderJobs/manager.js";
 import { Repo as JobRepo } from "../../src/renderJobs/repo.js";
 import { RenderStep } from "../../src/renderSteps/model.js";
 import { Repo as StepRepo } from "../../src/renderSteps/repo.js";
@@ -170,6 +170,7 @@ async function makeTemplate() {
       {
         type: "ffmpeg",
         overlayDefaults: {
+          lineFields: ["name"],
           font: "playfair",
           color: "#F5E6C8",
           position: "lower-third",
@@ -215,7 +216,7 @@ describe("sheet job", () => {
     for (const key of character.sheetKeys) expect(await storage.exists(key)).toBe(true);
     const submitted = fake.submitted.find((s) => s.kind === "sheet");
     expect(submitted?.req).toMatchObject({ quality: "high", size: { width: 3840, height: 2160 } });
-    expect((submitted?.req as { photoUrls: string[] }).photoUrls).toHaveLength(3);
+    expect((submitted?.req as { photoUrls: string[] } | undefined)?.photoUrls).toHaveLength(3);
   });
 
   it("marks the character rejected when the vendor refuses the photos", async () => {
@@ -249,7 +250,7 @@ describe("render job", () => {
       characterIds: [character._id.toString()],
       fieldValues: { name: "Noam" },
     });
-    expect(project.shareSlug).toMatch(/^noam-[0-9a-f]{6}$/);
+    expect(project.shareSlug).toMatch(/^noam-[0-9a-f]{12}$/);
 
     await ProjectManager.requestRender(project);
     expect((await ProjectRepo.findById(project._id))?.status).toBe("rendering");
@@ -260,7 +261,8 @@ describe("render job", () => {
     expect(done?.masterKey).toMatch(/\/master\.mp4$/);
     expect(done?.exportKey).toBe(`projects/${project._id}/export.mp4`);
     expect(done?.posterKey).toBe(`projects/${project._id}/poster.jpg`);
-    expect(done?.overlayConfig?.line1).toBe("Noam");
+    expect(done?.overlayConfig).toMatchObject({ font: "playfair", position: "lower-third" });
+    expect(done?.overlayConfig).not.toHaveProperty("line1");
 
     const exportPath = join(dir, "check-export.mp4");
     await storage.getToFile(done?.exportKey as string, exportPath);
@@ -279,6 +281,46 @@ describe("render job", () => {
     expect(jobs[0]?.billableUnits).toBe(1);
     const steps = await StepRepo.listByJob(jobs[0]?._id as Types.ObjectId);
     expect(steps.map((s) => s.status)).toEqual(["completed", "completed"]);
+    expect(steps[0]?.estimatedCostUsd).toBeGreaterThan(0);
+    expect(jobs[0]?.estimatedCostUsd).toBe(steps[0]?.estimatedCostUsd);
+  });
+
+  it("draws the words from fieldValues, placed by the template's lineFields", () => {
+    const style = { font: "playfair", color: "#FFFFFF", position: "centre", fadeInAt: 1 } as const;
+    const values = new Map([
+      ["name", "Noam"],
+      ["date", "2026"],
+    ]);
+    expect(overlaySpec(["date", "name"], values, style)).toMatchObject({
+      line1: "2026",
+      line2: "Noam",
+    });
+    expect(overlaySpec(["name"], values, style)).toMatchObject({ line1: "Noam", line2: "" });
+    expect(overlaySpec(["missing"], values, style)).toMatchObject({ line1: "", line2: "" });
+  });
+
+  it("fails a job in flight when the vendor was switched", async () => {
+    const template = await makeTemplate();
+    const character = await makeReadyCharacter();
+    const project = await ProjectManager.create(userId, {
+      templateId: template._id.toString(),
+      characterIds: [character._id.toString()],
+      fieldValues: { name: "Noam" },
+    });
+    await ProjectManager.requestRender(project);
+    await Manager.runNextStep(rendersQ.shift()?.jobId as string);
+    const other = new FakeProvider();
+    Object.defineProperty(other, "name", { value: "other-vendor" });
+    setProvider(other);
+    const [job] = await JobRepo.listByProject(project._id);
+    const [step] = await StepRepo.listByJob(job?._id as Types.ObjectId);
+    await Manager.collectStep(step?._id.toString() as string);
+    const failed = await JobRepo.findById(job?._id as Types.ObjectId);
+    expect(failed?.failureCode).toBe("vendor_failed");
+    expect(failed?.failureDetail).toBe(
+      "Submitted on fake, but the current provider is other-vendor"
+    );
+    expect(other.submitted).toHaveLength(0);
   });
 
   it("fails duration_mismatch when the vendor returns the wrong length", async () => {

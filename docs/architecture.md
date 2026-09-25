@@ -53,7 +53,7 @@ Eight. Green marks fields needing an index, orange marks the ones easy to skip a
 | Field | What it holds | Why it's there |
 |---|---|---|
 | email _[index]_ | Login identity | Unique. Also how you tell them their video is ready — the whole "close the tab and we'll email you" flow depends on it. |
-| passwordHash | bcrypt or argon2 output | Called `hash` on purpose. The name reminds you never to store what they typed. |
+| passwordHash | `salt:hash` in hex, from Node's scrypt | Called `hash` on purpose. The name reminds you never to store what they typed. scrypt because it is built into Node — no dependency. |
 | creditBalance _[money]_ | Credits they have now | A shortcut. The real answer is the sum of every row in creditLedger, but adding that up on every render request gets slow. If the two ever disagree, the ledger is right. |
 | emailVerifiedAt | Date or null | A date instead of true/false, because storing "when" costs nothing and answers more questions later. Block renders until it's set — unverified emails are how people abuse free stuff. |
 | createdAt | Signup time | You'll want it eventually. Free now. |
@@ -71,19 +71,19 @@ Your actual product. Everything else is machinery for running these.
 | previewKey | Storage key of the gallery clip | The same footage, watermarked. What visitors watch. Watermark it once at authoring time, or an unwatermarked gallery is just a free download of your product. |
 | status | `draft \| live \| retired` | Lets you build and test a template in production without it showing in the gallery. `retired` instead of deleting, because old projects still point at it. |
 | costCredits _[money]_ | Price to the user | Resolved once at authoring time from the vendor's published rate, plus markup. Stored on the template, never recomputed at render time. Per-template because both the source and output duration are billed — a 30-second edit costs roughly three times a 10-second one. |
+| durationSeconds | Integer, 2–30 | The authored length of `sourceVideoKey`, in whole seconds. Recorded because Wan takes an integer and your overlay timings are written against it. |
+| resolution | `480p \| 720p \| 1080p` | Per-template because cost scales with pixels. Prime tier: $0.068 / $0.14 / $0.28 per second. 1080p is 2× 720p. |
+| aspectRatio | `9:16 \| 16:9 \| 1:1` | Sent explicitly. `adaptive` exists but lets the model guess. |
+| seed | Integer | One seed per template, sent on every render, so two customers' renders differ only in the face and a re-render reproduces the original. |
+| audio | Boolean, `true` | Wan generates ambient sound and the spoken lines. How that mixes with licensed music laid by FFmpeg is undecided — see Parked. |
 | fieldSchema[] | The blanks the user fills in | Each template asks for different things — a Christmas card wants a name and a year, a birthday wants a name and an age. Your React form loops over this array and builds itself. One form component, every template, no new code when you add one. |
-| .key | `name` | Matches the key in the project's `fieldValues`. That's how an answer finds its question. |
+| .key | `name` | Matches the key in the project's `fieldValues`. That's how an answer finds its question. Also how a prompt (`{{field:key}}`) and the overlay (`lineFields`) refer to it. |
 | .kind _[money]_ | `overlay \| diegetic` | The most important field in the schema. Decides whether editing it is free or costs a render. |
 | .maxLength | Number | On diegetic fields this is a quality rule, not politeness. Long text comes out of the model as mush. |
-| pipeline[] | The steps to run | Usually two: edit the video, then draw the text. Kept as an array rather than fixed fields so that if faces and headline text turn out to need separate passes, that's a data change and the worker never moves. |
+| pipeline[] | The steps to run | Usually two: edit the video, then draw the text. Kept as an array rather than fixed fields so that if faces and headline text turn out to need separate passes, that's a data change and the worker never moves. Each step's input is the previous step's output; the first step's is the source clip. |
 | .type | `edit \| ffmpeg` | Which handler runs it. `ffmpeg` steps cost nothing and go to a different queue. |
-| .promptTemplate _[trap]_ | The edit instruction — `studio/ideas/<slug>/edit.txt` at authoring time | Where most of your quality lives. Treat writing these as real work, not a detail. Two hard rules: it must be phrased as an *edit of* `Video 1` — Wan has no edit endpoint, and that phrasing is the only thing that puts `reference-to-video` in editing mode; and references are positional (`Image 1`, `Video 1`, no `@`), so it is rendered at run time from the resolved reference order, never from a fixed string. |
-| .durationSeconds | Integer, 2–30 | The authored length of `sourceVideoKey`, in whole seconds. Recorded because Wan takes an integer and your overlay timings are written against it. |
-| .resolution | `480p \| 720p \| 1080p` | Per-template because cost scales with pixels. Prime tier: $0.068 / $0.14 / $0.28 per second. 1080p is 2× 720p. |
-| .aspectRatio | `9:16 \| 16:9 \| 1:1` | Sent explicitly. `adaptive` exists but lets the model guess. |
-| .seed | Integer | One seed per template, sent on every render, so two customers' renders differ only in the face and a re-render reproduces the original. |
-| .audio | Boolean, `true` | Wan generates ambient sound and the spoken lines. How that mixes with licensed music laid by FFmpeg is undecided — see Parked. |
-| .inputsFrom | `["character:0","step:0"]` | What turns a list into a chain — how step 1 knows to use step 0's output. |
+| .promptTemplate _[trap]_ | The edit instruction — `studio/ideas/<slug>/edit.txt` at authoring time | Where most of your quality lives. Treat writing these as real work, not a detail. Two hard rules: it must be phrased as an *edit of* `Video 1` — Wan has no edit endpoint, and that phrasing is the only thing that puts `reference-to-video` in editing mode; and references are positional (`Image 1`, `Video 1`, no `@`), so it is written with placeholders (`{{face:0}}`, `{{field:name}}`) and rendered at run time from the resolved reference order, never from a fixed string. |
+| .overlayDefaults | `lineFields`, font, colour, position, fadeInAt | On `ffmpeg` steps. `lineFields` names the field keys drawn on the two lines, top first — the words always come from `fieldValues`, so they exist in one place. The style is the starting point until the user picks their own. |
 
 **What the source file has to be**
 
@@ -132,11 +132,10 @@ Without it, a user picks the same twelve files from a grid every time they make 
 |---|---|---|
 | userId _[index]_ | Owner | Characters are private. |
 | label | `"Dad"` | What they see in the picker. Their words, not yours. |
-| assetIds[] | References to photos | Referenced, not embedded — one photo can belong to a character and still be used loose elsewhere. |
-| photoCount | Number of usable photos | Minimum three *after* quality checks, not three uploaded. Three blurry photos produce a blurry render and a refund request. |
+| assetIds[] | References to the usable photos | Referenced, not embedded — one photo can belong to a character and still be used loose elsewhere. Only photos that passed checks are kept, so the length is the usable count: minimum three *after* quality checks, not three uploaded. Three blurry photos produce a blurry render and a refund request. |
 | sheetKeys[] _[money]_ | Storage keys of the four panels, in order: face, front, side, back | What actually gets sent to the video vendor, as Image 1–4 in this order. Generated once from the photos, then reused for every render this character appears in. Order is load-bearing: the edit prompt says "Image 1 is the face, Image 2–4 are the same man from the front, the left side and the back". |
 | status _[index]_ | `pending \| ready \| rejected \| failed` | Sheet generation is a paid, slow, asynchronous call like any other. A character isn't usable until it lands. `rejected` is the image model refusing the source photos, which is a different conversation with the user than `failed`. |
-| generation _[trap]_ | 1, 2, 3… | Sheets are immutable. Regenerating writes a new key and bumps this; it never overwrites. Projects record the generation they used, so re-rendering an old project reproduces the same person rather than whoever the model invented this week. |
+| generation | 1, 2, 3… | A version counter. A new sheet goes under a new folder (`characters/<id>/g2/`) and bumps this; it never overwrites. A re-render always uses the *current* sheet — characters exist so people can update them (decided 2026-09-25). Each render job records the generation it sent, so an old job stays explainable. Old sheet files are kept for now; deleting them belongs to the storage deletion policy. |
 | consent _[trap]_ | `{ acceptedAt, wording }` | Captured at character creation, before any upload is accepted. Store the exact wording shown, not a boolean — a boolean tells you nothing about what they agreed to when someone disputes it eighteen months later. This is also the closest thing you have to the vendors' "authorized real-person asset" paperwork. |
 | deletedAt | Date or null | Soft delete. Projects point at characters, and a hard delete would orphan them mid-render. |
 
@@ -158,15 +157,13 @@ One `openai/gpt-image-2.5/flare/edit` call with the user's photos and `server/sc
 
 **It takes about 40 seconds** (one data point, 2026-09-13). Short enough to sit through, long enough that a spinner mid-purchase feels like a failure — so push character creation to just after signup, while they're still browsing templates. Keep inline creation as a fallback, not the default path.
 
-**Charge for it, and include one redo**
+**Charge for every sheet, no free redo** (decided 2026-09-25)
 
 ```
-sheet costs        N credits   ≈ 3–4× your cost
-includes           1 redo
-further redos      N credits each
+every sheet        N credits   ≈ 3–4× your cost
 ```
 
-The included redo is the important half. A bad sheet is usually the model having an off run, not the user being fussy, and charging someone twice to get a usable likeness of *themselves* before they have seen any value is exactly where they leave.
+Credits are the user's to spend, as on any credits-based service; a redo is another sheet. Still open: whether the *first* sheet is free. It costs about $0.14, and charging for a likeness of yourself before you have seen any value is where people leave. Decide after the breadth batch below shows how often a sheet comes out wrong through no fault of the photos.
 
 **The risk that was, and the one that remains.** The image model's policy on drawing an identifiable person from a photo was the first thing P1 tested: gpt-image-2.5 accepted real photos and returned a usable sheet, twice (2026-09-13). What remains untested is breadth — both subjects so far were young men. Women, older faces, darker skin, glasses, beards and children are all unmeasured; run them as a batch once the pipeline can, and expect `sheet-wan.txt` to need per-case work.
 
@@ -179,14 +176,15 @@ One user's video. This is the thing they own and the thing the projects page lis
 | userId _[index]_ | Owner | Listing their projects is the most common query in the app. |
 | templateId / templateVersion _[trap]_ | Which template, which version | Records what this was built from, so you can answer "how many projects are still on v1" without digging through pipeline objects. |
 | pipelineSnapshot[] _[trap]_ | A copy of the recipe | Duplicated data, on purpose. In March they render and share a link with 200 guests. In June you improve the template. In July they hit re-render — without the snapshot they'd get a different video, and you couldn't reproduce the original if they complained. Same reason an invoice stores the price paid instead of pointing at today's price. |
-| characterIds[] | Who's in it | An array from day one, with one id in it for MVP. Order matters — the prompt refers to `character:0` and `character:1` — and a two-person template later is a data change, not a schema change. |
-| fieldValues | `{ name: "Noam" }` | What they typed. Keys match `fieldSchema[].key`. A loose object rather than fixed columns, because every template asks for different things. |
-| overlayConfig | Text, font, colour, position, fadeInAt | The free layer. Change anything here and FFmpeg redraws over the existing master — no AI, no charge, about two seconds. |
+| characterIds[] | Who's in it | An array from day one, with one id in it for MVP. Order matters — the prompt refers to `{{face:0}}` and `{{face:1}}` — and a two-person template later is a data change, not a schema change. |
+| fieldValues | `{ name: "Noam" }` | What they typed. Keys match `fieldSchema[].key`. A loose object rather than fixed columns, because every template asks for different things. The only copy of the words — the overlay reads them from here too. |
+| overlayConfig | Font, colour, position, fadeInAt | How the free layer looks. Change anything here and FFmpeg redraws over the existing master — no AI, no charge, about two seconds. Null until the first render fills it from the template's defaults. No text: the words are `fieldValues`, placed by the template's `lineFields`. |
 | masterKey | Storage key | The model's raw output, no text on it. Never modified. Every export is built from this. |
 | exportKey | Storage key | Master plus text. Overwritten each time they edit the overlay. This is what they think the video is. |
 | posterKey | Storage key | One frame of the export. The share page needs a thumbnail before the video loads, and WhatsApp needs an image for its link card. |
-| shareSlug _[index]_ | `noam-santa-4k2p` | The public link. Random suffix for two reasons: two people called Noam will collide, and without it anyone could guess strangers' URLs by typing common names. Lives on the project, not the job, so re-rendering doesn't break a link already sent to 200 people. |
+| shareSlug _[index]_ | `noam-3fa9c1d2e4b7` | The public link. Random suffix — six bytes — for two reasons: two people called Noam will collide, and without it anyone could guess strangers' URLs by typing common names. Lives on the project, not the job, so re-rendering doesn't break a link already sent to 200 people. |
 | status | `draft \| rendering \| complete \| failed` | What the projects page shows. Copied from the latest job so listing twenty projects is one query instead of twenty-one. |
+| failureCode | Enum or null | Why the last job failed, same codes as the job. Written together with `status`, so it clears on the next change. |
 
 ### `renderJobs`
 
@@ -194,16 +192,18 @@ One attempt at producing the video. A project is the order; a job is one trip to
 
 | Field | What it holds | Why it's there |
 |---|---|---|
-| projectId _[index]_ | What it's rendering | Job history per project, and how the worker knows what to build. |
+| projectId _[index]_ | What it's rendering | Set on `render` jobs. Job history per project, and how the worker knows what to build. |
+| characterId _[index]_ | Whose sheet it's making | Set on `sheet` jobs. A job has one or the other, never both. |
 | userId _[index]_ | Who pays | Rate limiting and "how much has this person spent" both need it directly on the job. |
-| kind | `sheet \| render` | Two different paid operations with different costs, different vendors and different failure handling. One collection, one worker, one status machine — but the handler branches on this. |
-| provider | `'fal-wan'` for now | Which adapter submitted it. Stored so that jobs already in flight still resolve correctly after you switch vendors, instead of being polled against an API that never saw them. |
-| providerJobId _[index]_ | Their id for it | What arrives on the webhook. Indexed because every callback looks the job up by it. |
-| status _[index]_ | `queued \| processing \| completed \| failed \| nsfw \| canceled` | Mirrors the vendor's own terminal states instead of inventing your own, so handling a webhook is a direct mapping with no translation layer. Compound index with `startedAt` for the stuck-job sweeper. |
+| kind | `sheet \| render` | Two different paid operations with different costs, different vendors and different failure handling. One collection, one worker, one status machine — but the handler branches on this. A free text redraw is also a `render` job, with a single ffmpeg step. |
+| provider | `'fal-wan'` for now | Which adapter submitted it. A job is only ever asked about on that adapter: after a vendor switch, one still in flight fails as `vendor_failed` with "submitted on X, current provider is Y" rather than being polled against an API that never saw it. Let renders finish before switching. |
+| status | `queued \| processing \| completed \| failed \| nsfw \| canceled` | Mirrors the vendor's own terminal states instead of inventing your own, so handling a webhook is a direct mapping with no translation layer. |
 | creditsHeld _[money]_ | Credits reserved for this job | Reserved at submit, captured on success, released on failure. Recorded here so a refund knows exactly what to give back — don't recompute from the template, its price may have changed since. |
+| estimatedCostUsd / billableUnits | Sums of the steps' | Written when the job completes. The estimate is what the vendor quoted at submit; the units are what it billed. Together they tell you your real margin per template. |
 | failureCode | Enum, see below | An enum rather than free text so you can query it. "How many nsfw blocks this week" is one line with an enum and impossible with prose. |
 | failureDetail | Raw vendor message | For you, not the user. Whatever the vendor actually said, kept verbatim for debugging. |
-| startedAt _[index]_ | Timestamp | The sweeper's input — anything still `processing` after fifteen minutes gets polled directly. Without this field there's no way to find stuck jobs. |
+| inputs | `sourceVideoKey`, `characters[]`, `photoKeys[]` | What was actually sent, frozen: the source clip, each character's id, sheet generation and panel keys, or the photos for a sheet. A re-render is a new job with the current sheet; this is how an old one stays explainable. |
+| startedAt | Timestamp | When the first step went to the vendor. Stuck work is found through `renderSteps.submittedAt`, where the vendor request actually lives. |
 | finishedAt | Timestamp | Render duration, which is what you'll quote users and what tells you when the vendor is slowing down. |
 
 **Failure codes**
@@ -240,11 +240,16 @@ If either stops being true, this collapses into the job. It isn't load-bearing t
 |---|---|---|
 | jobId _[index]_ | Parent job | Every lookup is "this job's steps". |
 | stepIndex | 0, 1, 2… | Position in the pipeline. Retry means "find the lowest index that isn't finished". |
-| type | `edit \| ffmpeg` | Which handler runs it, and which queue it belongs in. |
-| model | Vendor model identifier | `alibaba/wan-3.0-prime/reference-to-video`, `openai/gpt-image-2.5/flare/edit`. Recorded per step because when quality shifts you need to know what actually ran. |
+| type | `edit \| ffmpeg \| sheet` | Which handler runs it, and which queue it belongs in. |
+| status _[index]_ | `queued \| submitted \| completed \| failed` | Makes every handler idempotent: a step that is already terminal is skipped, and the webhook only acts on `submitted`. Compound index with `submittedAt` for the reconciler. |
+| model | Vendor model identifier | `alibaba/wan-3.0-prime/reference-to-video`, `openai/gpt-image-2.5/flare/edit`. Recorded per step because when quality shifts you need to know what actually ran — and fal needs it to look the request up. |
+| vendorRequestId _[index]_ | Id the vendor returned | This index is not optional. Every incoming webhook looks up its step by this value — without it, every webhook scans the collection. Unique and sparse, with no default: a stored null would collide. |
+| prompt | The exact text sent | After placeholders were filled. |
 | actualPrompt | The prompt after the vendor's rewrite | Wan expands prompts before generation (`enable_prompt_expansion`). When the response carries `actual_prompt`, store it — it is the only way to tell whether the "Edit Video 1" phrasing survived. Often absent; nullable. |
-| vendorRequestId _[index]_ | Id the vendor returned | This index is not optional. Every incoming webhook looks up its step by this value — without it, every webhook scans the collection. |
 | artifactKey | Storage key of the output | What the next step eats. Its presence is also how you know the step genuinely finished. |
+| estimatedCostUsd / billableUnits | Vendor's quote at submit / what it billed | Summed onto the job when it completes. |
+| error | Why it failed | For debugging. |
+| submittedAt | Timestamp | The reconciler's input: a step quiet for two minutes is polled, one quiet for twenty fails as `vendor_timeout`. |
 
 ### `creditLedger`
 
@@ -255,8 +260,8 @@ Append-only. Never update a row, never delete one.
 | userId _[index]_ | Whose credits | Compound with `createdAt` for a chronological history. |
 | delta _[money]_ | `+100`, `−20` | A change, not a total. The balance is the sum of every delta. Storing changes means you can always reconstruct how someone got where they are — "why do I have 3 credits" is answerable by reading rows. |
 | reason | `purchase \| render \| refund \| grant` | Every row explains itself. When someone disputes a charge you have a story, not a number. |
-| jobId | Reference, sparse index | Ties a deduction to the render that caused it. Sparse because purchase rows have no job. |
-| stripePaymentId _[trap]_ | Stripe's id | Also your duplicate guard. Stripe delivers the same webhook more than once; a unique index here makes the second insert fail instead of double-crediting. |
+| jobId | Reference or null | Ties a deduction to the render that caused it. Null on purchase rows. |
+| stripePaymentId _[trap]_ | Stripe's id | Also your duplicate guard. Stripe delivers the same webhook more than once; a unique index here makes the second insert fail instead of double-crediting. Sparse, and **no default**: a sparse index skips a missing field but indexes a stored null, so a `default: null` would make every non-Stripe row collide with the first. |
 
 **How to deduct safely**
 
