@@ -57,6 +57,10 @@ CreatorApp/
 
 ## Code conventions
 
+**`REVIEW.md` is part of these conventions. Read it before writing server
+code.** It holds every rule that came out of code review: ownership scoping,
+`orFail`, one ObjectId type, enums over literals, same names across layers.
+
 Vertical slices, one folder per model. **No controller layer.**
 
 Six files per model: `router.ts` `manager.ts` `repo.ts` `model.ts` `types.ts`
@@ -106,8 +110,24 @@ Six files per model: `router.ts` `manager.ts` `repo.ts` `model.ts` `types.ts`
 - **Jest** in ESM mode with swc. Tests live in `server/test/`, mirroring `src/` (`test/<model>/manager.test.ts`).
   `npm test -w server`. Import `jest` from `@jest/globals` for spies.
   `test/setup/mongo.ts` gives an in-memory MongoDB per test file.
+- **Biome plugins** in `biome/*.grit` enforce the mechanical rules from
+  `REVIEW.md` (GritQL, built into Biome — no dependency). A plugin's
+  `includes` globs need the `**/` prefix or they silently match nothing.
 - Every slice ships with its tests. After a slice: the `tester` agent writes
   them, then the `reviewer` agent reads slice and tests together.
+
+## Review loop
+
+1. Build → `tester` → `reviewer` (reads `REVIEW.md`) → fix → `npm run check`.
+2. Open the PR, then `/code-review --comment` so anything left shows inline.
+   One slice or one concern per PR, under ~500 changed lines.
+3. Sahar reviews.
+4. **Every Sahar comment becomes a rule** in `REVIEW.md` (or a `biome/` plugin
+   if it's mechanical), applied across the whole codebase in the same fix
+   commit. A comment is never written twice.
+
+No paid review service (managed Code Review, CodeRabbit). Decided 2026-09-30:
+too expensive for a solo pre-MVP project.
 
 ## Rules that are easy to break
 

@@ -1,0 +1,100 @@
+# Review rules
+
+Every rule here came from a review comment. Code is written to these rules,
+and the `reviewer` agent checks them. When a review comment says something not
+listed here, it gets added here, applied everywhere in the codebase, and never
+written as a comment again.
+
+Rules marked **[lint]** are enforced by a Biome plugin in `biome/`, so
+`npm run check` fails on them. The rest are the reviewer's job.
+
+## 1. Security and data integrity — check first
+
+- **Every query that takes an id from a user also filters by owner.**
+  Put `userId` in the query itself, e.g. `findOneAndUpdate({ _id, userId, deletedAt: null })`.
+  A lookup followed by an ownership check in the manager doesn't count. The
+  write that comes after it isn't scoped.
+- **"Not found" and "not yours" are the same error.** Same `NotFoundError`,
+  same code, so a response never reveals which ids exist.
+- **Single-document lookups use `.orFail(() => new NotFoundError(...))`** in the
+  repo. They don't return `null` for the caller to remember to check. Return
+  `null` only where a miss is a normal outcome (e.g. "does this email exist"),
+  and name the method so it says so (`findByEmailIfExists`).
+- **Many-by-ids lookups check the count.** Dedupe the requested ids, then throw if
+  fewer documents come back. `orFail` doesn't catch partial matches.
+- **Two writes that must both happen are one unit.** If the second write can
+  fail, the first mustn't leave a record nothing will ever process. Mongo runs
+  standalone (no transactions), so either order the writes so a failure is
+  harmless, or make the reconciler find and repair the orphan. Say which in the
+  method's JSDoc.
+- **The server is the source of truth for anything with legal or financial
+  weight.** Never store client-supplied text as a record of what the user saw
+  or agreed to (consent wording, prices, credit amounts). The client sends an
+  id or version; the server looks up the real value.
+- **Every queue handler and every sweep is idempotent.** A job can run twice
+  (a worker finishes the work, then crashes before marking it done, and the
+  reconciler re-queues it). Running it twice must have the same effect as
+  running it once: no second vendor call for a step that was already
+  submitted, no second charge, no second ledger row, no duplicate output.
+  Check the step's recorded state before any paid call, and write outputs
+  under keys that are the same on a re-run.
+- **A sweep only touches records older than a cutoff** (minutes, a named
+  constant). A record created a second ago may have its next write still in
+  flight, so the sweep must not treat it as stuck.
+- **A queue job id is unique per enqueue**, or the queue drops the add. BullMQ
+  silently ignores an `add` whose `jobId` it still holds.
+- **A soft delete doesn't overwrite an earlier soft delete.** Filter on
+  `deletedAt: null`.
+- **Bad input is a 400, never a 500.** Every id from a request is validated as
+  an ObjectId in `validation.ts`. A `CastError` reaching `errorHandler` is a bug.
+- Personal data (photos, sheets, likeness) that gets soft-deleted needs a
+  hard-delete path, storage included. Otherwise flag it.
+
+## 2. Queries
+
+- **Sort, filter and paginate in Mongo**, never in JS after `find()`.
+- **Every list endpoint is paginated** with `paginationQuery` from
+  `utils/validators.ts`. No unbounded `find()` behind a route.
+
+## 3. Types
+
+- **One id type [lint].** Past validation every id is `Types.ObjectId` from
+  mongoose. No `string | Types.ObjectId` unions. Request strings become
+  ObjectIds once, in `validation.ts`, via `objectId` in `utils/validators.ts`
+  (shared's `objectIdString` plus a `.transform()`). `shared/` stays strings,
+  because the client imports it.
+- **Enums, not string literals [lint].** A value from a shared enum is written
+  as `characterStatusSchema.enum.pending`, including in Mongoose `default:`.
+  Internal TypeScript unions inside `video/` (`state: "done"`) are exempt.
+- **A type is defined once and used in every layer.** Repo input types live in
+  the slice's `types.ts` (or in `shared/` if the API also uses them). Don't
+  rebuild them inline with `Omit<...>` in each method signature.
+- **Schema defaults are the only source of initial values.** If the Mongoose
+  schema defaults a field, the manager doesn't set it on create. Make the field
+  optional in the create type instead.
+
+## 4. Names
+
+- **A function keeps its name in every layer.** `Repo.findById` is called by
+  `Manager.findById`, `Repo.listByUser` by `Manager.listByUser`,
+  `Repo.deleteCharacter` by `Manager.deleteCharacter`. Different names are
+  only for a method that exists in one layer alone.
+- **Parameters say what they hold [lint: `data`].** `newCharacter`, `fields`,
+  `update`, not `data`, `obj`, `input` when a clearer word exists.
+
+## 5. Schema fields
+
+- **Every field earns its place.** If nothing reads a field to make a decision
+  or show the user something, it doesn't exist yet. Add it when something
+  needs it.
+- **Store what the source gives in the shape the decision needs.** If the
+  product only asks pass/fail, don't store a raw score and re-derive pass/fail
+  everywhere.
+
+## 6. PRs
+
+- One slice or one concern per PR, under ~500 changed lines.
+- Throwaway scripts (`server/scripts/`) aren't reviewed. Say so in the PR
+  description instead of listing them as changes.
+- Binary or vendored files (fonts, licences) get one line in the PR
+  description saying why they're there.

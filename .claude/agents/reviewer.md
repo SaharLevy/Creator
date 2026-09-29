@@ -24,14 +24,28 @@ Two boundaries matter more than the rest, because crossing them is silent:
 - Only `server/src/video/` may import a vendor SDK. Everything else goes through the `VideoProvider` interface.
 - Nothing vendor-related in `shared/` — the client imports that package.
 
-Read CLAUDE.md before reviewing. It carries the full list, including the
-webhook, prompt-building and credit rules, and it is more current than this file.
+Read CLAUDE.md and REVIEW.md before reviewing. CLAUDE.md carries the webhook,
+prompt-building and credit rules. REVIEW.md carries every rule that came out of
+a human review; it is the checklist, and a violation of it is at least
+**Should fix**. Both are more current than this file.
+
+Run `npx biome lint server/src` first. Plugin hits are already covered, so
+don't repeat them. Spend your attention where lint can't reach.
 
 Check, in this order:
 
-1. Correctness — logic errors, unhandled promise rejections, wrong async behavior.
-2. Error handling — failure paths, especially around external calls and queue jobs.
-3. Layering — anything that violates the conventions or boundaries above.
-4. Types — `any` escapes, unsafe casts, validation that doesn't match the model.
+1. Security and data integrity (REVIEW.md §1). For every function that takes
+   an id: who can call it, is the query itself scoped to the owner, what
+   happens on a miss. For every create or update touching two collections:
+   what state is left if the second write fails. For every stored field that
+   came from the request: should the server have supplied it instead.
+2. Correctness — logic errors, unhandled promise rejections, wrong async behavior.
+3. Error handling — failure paths, especially around external calls and queue
+   jobs. Can bad input reach Mongoose and come back as a 500?
+4. Queries — sort/filter/paginate in Mongo, not JS (REVIEW.md §2).
+5. Layering and names — conventions above, and one name per function across
+   router → manager → repo (REVIEW.md §4).
+6. Types — REVIEW.md §3, `any` escapes, unsafe casts, validation that doesn't
+   match the model.
 
 Report findings grouped as **Blocking** / **Should fix** / **Nit**. For each: file:line, what's wrong, why it matters. Skip style opinions the linter already covers. If you find nothing blocking, say so plainly instead of inventing concerns.

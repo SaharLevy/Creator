@@ -24,6 +24,25 @@
       "trailingCommas": "es5"
     }
   },
+  "plugins": [
+    {
+      "path": "./biome/no-string-objectid-union.grit",
+      "includes": ["**/server/src/**"]
+    },
+    {
+      "path": "./biome/no-data-param.grit",
+      "includes": ["**/server/src/**"]
+    },
+    {
+      "path": "./biome/no-enum-literal.grit",
+      "includes": [
+        "**/server/src/**",
+        "!**/server/src/video/**",
+        "!**/server/src/config/**",
+        "!**/server/src/webhooks/**"
+      ]
+    }
+  ],
   "linter": {
     "enabled": true,
     "rules": {

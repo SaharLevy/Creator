@@ -1,0 +1,10 @@
+engine biome(1.0)
+language js(typescript)
+
+JsFormalParameter() as $param where {
+    $param <: r"data\??(?:\s*:[\s\S]*)?",
+    register_diagnostic(
+        span = $param,
+        message = "Name the parameter after what it is (`newCharacter`, `fields`), not `data`. (REVIEW.md: Names)"
+    )
+}
