@@ -2,9 +2,9 @@ engine biome(1.0)
 language js(typescript)
 
 TsUnionType() as $union where {
-    $union <: or { r"[\s\S]*string\s*\|\s*Types\.ObjectId[\s\S]*", r"[\s\S]*Types\.ObjectId\s*\|\s*string[\s\S]*" },
-    register_diagnostic(
-        span = $union,
-        message = "Ids are `Types.ObjectId` past validation. Parse strings once with `objectId` from utils/validators.ts, not in a union. (REVIEW.md: One id type)"
-    )
+  $union <: or {
+    r"[\s\S]*string\s*\|\s*Types\.ObjectId[\s\S]*",
+    r"[\s\S]*Types\.ObjectId\s*\|\s*string[\s\S]*"
+  },
+  register_diagnostic(span=$union, message="Ids are `Types.ObjectId` past validation. Parse strings once with `objectId` from utils/validators.ts, not in a union. (REVIEW.md: One id type)")
 }

@@ -1,5 +1,7 @@
 import { cpus } from "node:os";
 import { Worker } from "bullmq";
+import { Types } from "mongoose";
+import { Manager as CharacterManager } from "./characters/manager.js";
 import { connectDB } from "./config/db.js";
 import {
   type FinalizeJob,
@@ -8,6 +10,7 @@ import {
   type RendersJob,
   redisConnection,
 } from "./config/queues.js";
+import { Manager as ProjectManager } from "./projects/manager.js";
 import { Manager as RenderJobManager } from "./renderJobs/manager.js";
 
 /**
@@ -15,8 +18,9 @@ import { Manager as RenderJobManager } from "./renderJobs/manager.js";
  * vendor calls and is capped at VENDOR_MAX_CONCURRENCY (an env var — it is
  * how throughput gets bought); `finalize` runs FFmpeg and is capped at the
  * core count. A reconciler tick sweeps for steps the webhook never
- * reported, which is also how a dev machine with no public URL gets its
- * results.
+ * reported (also how a dev machine with no public URL gets its results),
+ * work orphaned by a failed write or a lost queue entry, and characters
+ * past their retention window.
  */
 const RECONCILE_EVERY_MS = 60 * 1000;
 
@@ -28,7 +32,7 @@ const vendorConcurrency = Number(process.env.VENDOR_MAX_CONCURRENCY ?? 2);
 const renders = new Worker<RendersJob>(
   QUEUE_RENDERS,
   async (job) => {
-    await RenderJobManager.runNextStep(job.data.jobId);
+    await RenderJobManager.runNextStep(new Types.ObjectId(job.data.jobId));
   },
   { connection, concurrency: vendorConcurrency }
 );
@@ -36,7 +40,7 @@ const renders = new Worker<RendersJob>(
 const finalize = new Worker<FinalizeJob>(
   QUEUE_FINALIZE,
   async (job) => {
-    await RenderJobManager.collectStep(job.data.stepId);
+    await RenderJobManager.collectStep(new Types.ObjectId(job.data.stepId));
   },
   { connection, concurrency: Math.max(1, cpus().length) }
 );
@@ -46,15 +50,27 @@ for (const w of [renders, finalize]) {
   w.on("error", (err) => console.error(`[${w.name}] ${err.message}`));
 }
 
+/**
+ * One tick, every sweep. Each only touches records older than its own
+ * cutoff and is safe to run twice, so an overlapping tick costs queries,
+ * not correctness.
+ */
+async function sweep(): Promise<void> {
+  const jobs = await RenderJobManager.reconcile();
+  const orphanCharacters = await CharacterManager.failOrphans();
+  const orphanProjects = await ProjectManager.failOrphans();
+  const purged = await CharacterManager.purgeDeleted();
+  const counts = { ...jobs, orphanCharacters, orphanProjects, purged };
+  const nonZero = Object.entries(counts).filter(([, n]) => n > 0);
+  if (nonZero.length > 0) {
+    console.log(`[reconcile] ${nonZero.map(([k, n]) => `${k} ${n}`).join(", ")}`);
+  }
+}
+
 const reconciler = setInterval(() => {
-  RenderJobManager.reconcile()
-    .then(({ polled, timedOut }) => {
-      if (polled > 0 || timedOut > 0)
-        console.log(`[reconcile] polled ${polled}, timed out ${timedOut}`);
-    })
-    .catch((err: unknown) =>
-      console.error(`[reconcile] ${err instanceof Error ? err.message : err}`)
-    );
+  sweep().catch((err: unknown) =>
+    console.error(`[reconcile] ${err instanceof Error ? err.message : err}`)
+  );
 }, RECONCILE_EVERY_MS);
 
 console.log(`Worker up: renders x${vendorConcurrency}, finalize x${Math.max(1, cpus().length)}`);

@@ -15,11 +15,17 @@ const jobCharacterSchema = new Schema(
   { _id: false }
 );
 
+/**
+ * `sheetGeneration` is decided when a sheet job is created, not when its
+ * result arrives, so collecting the same result twice writes the same
+ * generation instead of bumping it again.
+ */
 const jobInputsSchema = new Schema(
   {
     sourceVideoKey: { type: String, default: null },
     characters: { type: [jobCharacterSchema], default: [] },
     photoKeys: { type: [String], default: [] },
+    sheetGeneration: { type: Number, default: null },
   },
   { _id: false }
 );
@@ -46,7 +52,7 @@ const renderJobSchema = new Schema(
       type: String,
       enum: renderJobStatusSchema.options,
       required: true,
-      default: "queued",
+      default: renderJobStatusSchema.enum.queued,
     },
     creditsHeld: { type: Number, required: true, default: 0 },
     estimatedCostUsd: { type: Number, default: null },
@@ -59,6 +65,8 @@ const renderJobSchema = new Schema(
   },
   { timestamps: true }
 );
+
+renderJobSchema.index({ status: 1, createdAt: 1 });
 
 export const RenderJob = model("RenderJob", renderJobSchema);
 export { renderJobSchema };

@@ -1,4 +1,3 @@
-import { NotFoundError } from "../utils/customErrors.js";
 import { Repo } from "./repo.js";
 import type { TemplateDoc, TemplateResponse } from "./types.js";
 
@@ -8,12 +7,8 @@ export class Manager {
     return templates.map(Manager.toResponse);
   }
 
-  static async getBySlug(slug: string): Promise<TemplateResponse> {
-    const template = await Repo.findBySlug(slug);
-    if (template === null || template.status !== "live") {
-      throw new NotFoundError("Template not found", "template_not_found");
-    }
-    return Manager.toResponse(template);
+  static async findLiveBySlug(slug: string): Promise<TemplateResponse> {
+    return Manager.toResponse(await Repo.findLiveBySlug(slug));
   }
 
   /**

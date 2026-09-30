@@ -7,3 +7,6 @@ export type TemplateDoc = HydratedDocument<InferSchemaType<typeof templateSchema
 export type TemplateData = Omit<InferRawDocTypeFromSchema<typeof templateSchema>, "_id">;
 export type PipelineStep = InferSchemaType<typeof pipelineStepSchema>;
 export type OverlayDefaults = InferSchemaType<typeof overlayDefaultsSchema>;
+
+/** What a caller supplies; timestamps are Mongo's. */
+export type NewTemplate = Omit<TemplateData, "createdAt" | "updatedAt">;

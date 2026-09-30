@@ -10,13 +10,30 @@ export const characterStatusSchema = z.enum(["pending", "ready", "rejected", "fa
 export type CharacterStatus = z.infer<typeof characterStatusSchema>;
 
 /**
- * Captured before any upload is accepted. The exact wording is stored rather
- * than a boolean, because a boolean says nothing about what was agreed to
- * when someone disputes it eighteen months later.
+ * The consent text the client shows and the server records. Lives here so
+ * the two cannot drift: the client renders `wording`, sends back only
+ * `version`, and the server stores its own copy of the wording. A client
+ * showing an old text sends an old version, and the server refuses it.
+ *
+ * PLACEHOLDER wording until the real copy is written. Changing the text
+ * means a new version string, never an edit in place.
+ */
+export const characterConsent = {
+  version: "character-consent-v1",
+  wording:
+    "I confirm these photos are of me, or of someone who has given me permission to use " +
+    "their likeness, and I agree that Creator may use them to generate videos of that person.",
+} as const;
+
+/**
+ * The exact wording is stored rather than a boolean, because a boolean says
+ * nothing about what was agreed to when someone disputes it eighteen months
+ * later.
  */
 export const consentSchema = z.object({
-  acceptedAt: isoDateString,
+  version: z.string().min(1),
   wording: z.string().min(1),
+  acceptedAt: isoDateString,
 });
 export type Consent = z.infer<typeof consentSchema>;
 
@@ -52,7 +69,7 @@ export const characterListSchema = z.array(characterSchema);
 export const createCharacterBodySchema = z.object({
   label: z.string().min(1).max(60),
   assetIds: z.array(objectIdString).min(3),
-  consentWording: z.string().min(1),
+  consentVersion: z.string().min(1),
 });
 export type CreateCharacterBody = z.infer<typeof createCharacterBodySchema>;
 

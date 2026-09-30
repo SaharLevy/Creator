@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { characterConsent } from "@creator/shared";
 import { Types } from "mongoose";
 import { Repo as AssetRepo } from "../../src/assets/repo.js";
 import { Manager as CharacterManager } from "../../src/characters/manager.js";
@@ -66,15 +67,16 @@ async function drain(): Promise<void> {
   while (rendersQ.length > 0 || finalizeQ.length > 0) {
     const r = rendersQ.shift();
     if (r !== undefined) {
-      await Manager.runNextStep(r.jobId);
-      for (const step of await StepRepo.listByJob(r.jobId)) {
+      const jobId = new Types.ObjectId(r.jobId);
+      await Manager.runNextStep(jobId);
+      for (const step of await StepRepo.listByJob(jobId)) {
         if (step.status === "submitted" && step.vendorRequestId != null) {
           await Manager.onWebhook({ providerJobId: step.vendorRequestId, ok: true, error: null });
         }
       }
     }
     const f = finalizeQ.shift();
-    if (f !== undefined) await Manager.collectStep(f.stepId);
+    if (f !== undefined) await Manager.collectStep(new Types.ObjectId(f.stepId));
   }
 }
 
@@ -124,8 +126,8 @@ beforeEach(async () => {
   rendersQ.length = 0;
   finalizeQ.length = 0;
   setQueuesForTest(
-    { add: async (_n, data) => rendersQ.push(data) },
-    { add: async (_n, data) => finalizeQ.push(data) }
+    { add: async (_n, payload) => rendersQ.push(payload) },
+    { add: async (_n, payload) => finalizeQ.push(payload) }
   );
   await storage.putFile("templates/santa/source.mp4", join(dir, "source.mp4"), "video/mp4");
 });
@@ -186,25 +188,17 @@ async function makeReadyCharacter() {
   for (let i = 0; i < 3; i += 1) {
     const key = `uploads/${userId}/p${i}.jpg`;
     await storage.putFile(key, join(dir, "photo.jpg"), "image/jpeg");
-    const asset = await AssetRepo.create({
-      userId,
-      storageKey: key,
-      kind: "face",
-      angle: null,
-      qualityChecks: null,
-      moderation: "ok",
-    });
+    const asset = await AssetRepo.create({ userId, storageKey: key, kind: "face" });
+    await AssetRepo.setModeration(asset._id, "ok");
     assetIds.push(asset._id);
   }
   const { character } = await CharacterManager.create(userId, {
     label: "Me",
-    assetIds: assetIds.map(String),
-    consentWording: "This is me.",
+    assetIds,
+    consentVersion: characterConsent.version,
   });
   await drain();
-  const ready = await CharacterRepo.findById(character._id);
-  if (ready === null) throw new Error("character vanished");
-  return ready;
+  return CharacterRepo.findById(character._id, userId);
 }
 
 describe("sheet job", () => {
@@ -230,9 +224,9 @@ describe("sheet job", () => {
   it("bumps the generation on a regenerate and keeps the old panels", async () => {
     const character = await makeReadyCharacter();
     const firstKeys = [...character.sheetKeys];
-    await CharacterManager.regenerateSheet(character);
+    await CharacterManager.regenerateSheet(character._id, userId);
     await drain();
-    const again = await CharacterRepo.findById(character._id);
+    const again = await CharacterRepo.findById(character._id, userId);
     expect(again?.generation).toBe(2);
     expect(again?.sheetKeys[0]).toMatch(/\/g2\/face\.png$/);
     for (const key of firstKeys) expect(await storage.exists(key)).toBe(true);
@@ -246,17 +240,17 @@ describe("render job", () => {
     fake.submitted.length = 0;
 
     const project = await ProjectManager.create(userId, {
-      templateId: template._id.toString(),
-      characterIds: [character._id.toString()],
+      templateId: template._id,
+      characterIds: [character._id],
       fieldValues: { name: "Noam" },
     });
     expect(project.shareSlug).toMatch(/^noam-[0-9a-f]{12}$/);
 
-    await ProjectManager.requestRender(project);
-    expect((await ProjectRepo.findById(project._id))?.status).toBe("rendering");
+    await ProjectManager.requestRender(project._id, userId);
+    expect((await ProjectRepo.findById(project._id, userId))?.status).toBe("rendering");
     await drain();
 
-    const done = await ProjectRepo.findById(project._id);
+    const done = await ProjectRepo.findById(project._id, userId);
     expect(done?.status).toBe("complete");
     expect(done?.masterKey).toMatch(/\/master\.mp4$/);
     expect(done?.exportKey).toBe(`projects/${project._id}/export.mp4`);
@@ -303,18 +297,18 @@ describe("render job", () => {
     const template = await makeTemplate();
     const character = await makeReadyCharacter();
     const project = await ProjectManager.create(userId, {
-      templateId: template._id.toString(),
-      characterIds: [character._id.toString()],
+      templateId: template._id,
+      characterIds: [character._id],
       fieldValues: { name: "Noam" },
     });
-    await ProjectManager.requestRender(project);
-    await Manager.runNextStep(rendersQ.shift()?.jobId as string);
+    await ProjectManager.requestRender(project._id, userId);
+    await Manager.runNextStep(new Types.ObjectId(rendersQ.shift()?.jobId));
     const other = new FakeProvider();
     Object.defineProperty(other, "name", { value: "other-vendor" });
     setProvider(other);
     const [job] = await JobRepo.listByProject(project._id);
     const [step] = await StepRepo.listByJob(job?._id as Types.ObjectId);
-    await Manager.collectStep(step?._id.toString() as string);
+    await Manager.collectStep(step?._id as Types.ObjectId);
     const failed = await JobRepo.findById(job?._id as Types.ObjectId);
     expect(failed?.failureCode).toBe("vendor_failed");
     expect(failed?.failureDetail).toBe(
@@ -328,13 +322,13 @@ describe("render job", () => {
     const character = await makeReadyCharacter();
     fake.outputUrl = pathToFileURL(join(dir, "output-long.mp4")).href;
     const project = await ProjectManager.create(userId, {
-      templateId: template._id.toString(),
-      characterIds: [character._id.toString()],
+      templateId: template._id,
+      characterIds: [character._id],
       fieldValues: { name: "Noam" },
     });
-    await ProjectManager.requestRender(project);
+    await ProjectManager.requestRender(project._id, userId);
     await drain();
-    const failed = await ProjectRepo.findById(project._id);
+    const failed = await ProjectRepo.findById(project._id, userId);
     expect(failed?.status).toBe("failed");
     expect(failed?.failureCode).toBe("duration_mismatch");
     const [job] = await JobRepo.listByProject(project._id);
@@ -346,15 +340,15 @@ describe("render job", () => {
     const character = await makeReadyCharacter();
     fake.willRefuse = true;
     const project = await ProjectManager.create(userId, {
-      templateId: template._id.toString(),
-      characterIds: [character._id.toString()],
+      templateId: template._id,
+      characterIds: [character._id],
       fieldValues: { name: "Noam" },
     });
-    await ProjectManager.requestRender(project);
+    await ProjectManager.requestRender(project._id, userId);
     await drain();
     const [job] = await JobRepo.listByProject(project._id);
     expect(job?.status).toBe("nsfw");
-    expect((await ProjectRepo.findById(project._id))?.failureCode).toBe("nsfw");
+    expect((await ProjectRepo.findById(project._id, userId))?.failureCode).toBe("nsfw");
   });
 
   it("refuses to render while a character's sheet is not ready", async () => {
@@ -362,11 +356,11 @@ describe("render job", () => {
     const character = await makeReadyCharacter();
     await CharacterRepo.setStatus(character._id, "pending");
     const project = await ProjectManager.create(userId, {
-      templateId: template._id.toString(),
-      characterIds: [character._id.toString()],
+      templateId: template._id,
+      characterIds: [character._id],
       fieldValues: { name: "Noam" },
     });
-    await expect(ProjectManager.requestRender(project)).rejects.toMatchObject({
+    await expect(ProjectManager.requestRender(project._id, userId)).rejects.toMatchObject({
       code: "character_not_ready",
     });
   });
@@ -375,13 +369,12 @@ describe("render job", () => {
     const template = await makeTemplate();
     const character = await makeReadyCharacter();
     const project = await ProjectManager.create(userId, {
-      templateId: template._id.toString(),
-      characterIds: [character._id.toString()],
+      templateId: template._id,
+      characterIds: [character._id],
       fieldValues: { name: "Noam" },
     });
-    await ProjectManager.requestRender(project);
-    const rendering = await ProjectRepo.findById(project._id);
-    await expect(ProjectManager.requestRender(rendering as never)).rejects.toMatchObject({
+    await ProjectManager.requestRender(project._id, userId);
+    await expect(ProjectManager.requestRender(project._id, userId)).rejects.toMatchObject({
       code: "render_in_progress",
     });
   });
@@ -392,13 +385,13 @@ describe("webhook and reconciler", () => {
     const template = await makeTemplate();
     const character = await makeReadyCharacter();
     const project = await ProjectManager.create(userId, {
-      templateId: template._id.toString(),
-      characterIds: [character._id.toString()],
+      templateId: template._id,
+      characterIds: [character._id],
       fieldValues: { name: "Noam" },
     });
-    await ProjectManager.requestRender(project);
+    await ProjectManager.requestRender(project._id, userId);
     const r = rendersQ.shift();
-    await Manager.runNextStep(r?.jobId as string);
+    await Manager.runNextStep(new Types.ObjectId(r?.jobId));
     const [job] = await JobRepo.listByProject(project._id);
     if (job === undefined) throw new Error("no job");
     const [step] = await StepRepo.listByJob(job._id);
@@ -434,19 +427,19 @@ describe("webhook and reconciler", () => {
     const { step, project } = await submittedEditStep();
     const now = Date.now();
     await RenderStep.updateOne({ _id: step._id }, { submittedAt: new Date(now - 3 * 60 * 1000) });
-    expect(await Manager.reconcile(new Date(now))).toEqual({ polled: 1, timedOut: 0 });
+    expect(await Manager.reconcile(new Date(now))).toMatchObject({ polled: 1, timedOut: 0 });
     expect(finalizeQ).toHaveLength(1);
     finalizeQ.length = 0;
 
     await RenderStep.updateOne({ _id: step._id }, { submittedAt: new Date(now - 25 * 60 * 1000) });
-    expect(await Manager.reconcile(new Date(now))).toEqual({ polled: 0, timedOut: 1 });
-    expect((await ProjectRepo.findById(project._id))?.failureCode).toBe("vendor_timeout");
+    expect(await Manager.reconcile(new Date(now))).toMatchObject({ polled: 0, timedOut: 1 });
+    expect((await ProjectRepo.findById(project._id, userId))?.failureCode).toBe("vendor_timeout");
   });
 
   it("leaves a step alone when finalize runs before the vendor is done", async () => {
     const { step, job } = await submittedEditStep();
     fake.pendingCalls = 1;
-    await Manager.collectStep(step._id.toString());
+    await Manager.collectStep(step._id);
     expect((await StepRepo.findById(step._id))?.status).toBe("submitted");
     expect((await JobRepo.findById(job._id))?.status).toBe("processing");
   });
@@ -459,16 +452,16 @@ describe("twenty at once", () => {
     const projects = [];
     for (let i = 0; i < 20; i += 1) {
       const project = await ProjectManager.create(userId, {
-        templateId: template._id.toString(),
-        characterIds: [character._id.toString()],
+        templateId: template._id,
+        characterIds: [character._id],
         fieldValues: { name: `Guest ${i}` },
       });
-      await ProjectManager.requestRender(project);
+      await ProjectManager.requestRender(project._id, userId);
       projects.push(project);
     }
     await drain();
     const statuses = await Promise.all(
-      projects.map(async (p) => (await ProjectRepo.findById(p._id))?.status)
+      projects.map(async (p) => (await ProjectRepo.findById(p._id, userId))?.status)
     );
     expect(statuses).toEqual(Array(20).fill("complete"));
     expect(fake.submitted.filter((s) => s.kind === "edit")).toHaveLength(20);

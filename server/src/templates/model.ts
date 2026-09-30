@@ -8,6 +8,7 @@ import {
   templateStatusSchema,
 } from "@creator/shared";
 import { model, Schema } from "mongoose";
+import { pipelineStepTypeSchema } from "../renderSteps/model.js";
 
 /**
  * One blank the user fills in. `kind` decides whether changing it is free
@@ -55,7 +56,7 @@ const overlayDefaultsSchema = new Schema(
  */
 const pipelineStepSchema = new Schema(
   {
-    type: { type: String, enum: ["edit", "ffmpeg"], required: true },
+    type: { type: String, enum: pipelineStepTypeSchema.options, required: true },
     promptTemplate: { type: String },
     overlayDefaults: { type: overlayDefaultsSchema },
   },
@@ -70,7 +71,12 @@ const templateSchema = new Schema(
     occasions: { type: [String], enum: occasionSchema.options, required: true, index: true },
     sourceVideoKey: { type: String, required: true },
     previewKey: { type: String, required: true },
-    status: { type: String, enum: templateStatusSchema.options, required: true, default: "draft" },
+    status: {
+      type: String,
+      enum: templateStatusSchema.options,
+      required: true,
+      default: templateStatusSchema.enum.draft,
+    },
     costCredits: { type: Number, required: true },
     durationSeconds: { type: Number, required: true },
     resolution: { type: String, enum: resolutionSchema.options, required: true },

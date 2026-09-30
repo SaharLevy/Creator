@@ -1,51 +1,106 @@
+import { characterStatusSchema } from "@creator/shared";
 import type { Types } from "mongoose";
+import { NotFoundError } from "../utils/customErrors.js";
+import { uniqueIds } from "../utils/ids.js";
+import type { PaginationQuery } from "../utils/validators.js";
 import { Character } from "./model.js";
-import type { CharacterData, CharacterDoc, CharacterStatus } from "./types.js";
+import type { CharacterDoc, CharacterStatus, NewCharacter } from "./types.js";
+
+const { pending, ready } = characterStatusSchema.enum;
+
+const notFound = () => new NotFoundError("Character not found", "character_not_found");
 
 export class Repo {
-  static findById(id: string | Types.ObjectId): Promise<CharacterDoc | null> {
-    return Character.findOne({ _id: id, deletedAt: null }).exec();
+  /** Scoped to the owner; "not yours" and "doesn't exist" are the same answer. */
+  static findById(id: Types.ObjectId, userId: Types.ObjectId): Promise<CharacterDoc> {
+    return Character.findOne({ _id: id, userId, deletedAt: null }).orFail(notFound).exec();
   }
 
-  static findManyByIds(ids: Array<string | Types.ObjectId>): Promise<CharacterDoc[]> {
-    return Character.find({ _id: { $in: ids }, deletedAt: null }).exec();
+  /** All of them or an error. Duplicates are dropped before counting. */
+  static async findManyOwned(
+    ids: Types.ObjectId[],
+    userId: Types.ObjectId
+  ): Promise<CharacterDoc[]> {
+    const unique = uniqueIds(ids);
+    const characters = await Character.find({
+      _id: { $in: unique },
+      userId,
+      deletedAt: null,
+    }).exec();
+    if (characters.length !== unique.length) throw notFound();
+    return characters;
   }
 
-  static listByUser(userId: string | Types.ObjectId): Promise<CharacterDoc[]> {
-    return Character.find({ userId, deletedAt: null }).sort({ createdAt: -1 }).exec();
+  static listByUser(
+    userId: Types.ObjectId,
+    { page, limit }: PaginationQuery
+  ): Promise<CharacterDoc[]> {
+    return Character.find({ userId, deletedAt: null })
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .exec();
   }
 
-  static create(
-    data: Omit<CharacterData, "createdAt" | "updatedAt" | "deletedAt">
-  ): Promise<CharacterDoc> {
-    return Character.create(data);
+  static create(newCharacter: NewCharacter): Promise<CharacterDoc> {
+    return Character.create(newCharacter);
   }
 
-  static setStatus(
-    id: string | Types.ObjectId,
-    status: CharacterStatus
-  ): Promise<CharacterDoc | null> {
+  static setStatus(id: Types.ObjectId, status: CharacterStatus): Promise<CharacterDoc | null> {
     return Character.findByIdAndUpdate(id, { status }, { returnDocument: "after" }).exec();
   }
 
-  /** A new sheet is a new generation. The old keys stay in storage; nothing is overwritten. */
+  /**
+   * Moves the character to `pending` only if it isn't already, in one
+   * write, so two regenerate requests can't both start a sheet. `null`
+   * means one is already running.
+   */
+  static claimForSheet(id: Types.ObjectId, userId: Types.ObjectId): Promise<CharacterDoc | null> {
+    return Character.findOneAndUpdate(
+      { _id: id, userId, deletedAt: null, status: { $ne: pending } },
+      { status: pending },
+      { returnDocument: "after" }
+    ).exec();
+  }
+
+  /**
+   * Sets values rather than incrementing, so collecting the same sheet twice
+   * lands on the same generation.
+   */
   static setSheet(
-    id: string | Types.ObjectId,
+    id: Types.ObjectId,
     sheetKeys: string[],
     generation: number
   ): Promise<CharacterDoc | null> {
     return Character.findByIdAndUpdate(
       id,
-      { sheetKeys, generation, status: "ready" },
+      { sheetKeys, generation, status: ready },
       { returnDocument: "after" }
     ).exec();
   }
 
-  static softDelete(id: string | Types.ObjectId): Promise<CharacterDoc | null> {
-    return Character.findByIdAndUpdate(
-      id,
+  /** A second delete finds nothing, so the first `deletedAt` is never overwritten. */
+  static deleteCharacter(id: Types.ObjectId, userId: Types.ObjectId): Promise<CharacterDoc> {
+    return Character.findOneAndUpdate(
+      { _id: id, userId, deletedAt: null },
       { deletedAt: new Date() },
       { returnDocument: "after" }
-    ).exec();
+    )
+      .orFail(notFound)
+      .exec();
+  }
+
+  /** Pending characters the orphan sweep checks for a live sheet job. */
+  static listPendingBefore(before: Date): Promise<CharacterDoc[]> {
+    return Character.find({ status: pending, deletedAt: null, updatedAt: { $lte: before } }).exec();
+  }
+
+  static listDeletedBefore(before: Date): Promise<CharacterDoc[]> {
+    return Character.find({ deletedAt: { $ne: null, $lte: before } }).exec();
+  }
+
+  /** Permanent. Only the retention sweep calls this, after the sheets are gone from storage. */
+  static purge(id: Types.ObjectId): Promise<unknown> {
+    return Character.deleteOne({ _id: id, deletedAt: { $ne: null } }).exec();
   }
 }

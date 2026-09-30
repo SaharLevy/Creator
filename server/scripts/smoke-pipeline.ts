@@ -13,6 +13,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { characterConsent } from "@creator/shared";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose, { Types } from "mongoose";
 import { Repo as AssetRepo } from "../src/assets/repo.js";
@@ -54,14 +55,13 @@ async function untilJobDone(jobId: Types.ObjectId): Promise<void> {
   for (;;) {
     while (rendersQ.length > 0) {
       const r = rendersQ.shift() as RendersJob;
-      await RenderJobManager.runNextStep(r.jobId);
+      await RenderJobManager.runNextStep(new Types.ObjectId(r.jobId));
     }
     while (finalizeQ.length > 0) {
       const f = finalizeQ.shift() as FinalizeJob;
-      await RenderJobManager.collectStep(f.stepId);
+      await RenderJobManager.collectStep(new Types.ObjectId(f.stepId));
     }
     const job = await JobRepo.findById(jobId);
-    if (job === null) throw new Error("job vanished");
     if (job.status !== "queued" && job.status !== "processing") return;
 
     const steps = await StepRepo.listByJob(jobId);
@@ -119,33 +119,34 @@ async function main(): Promise<void> {
 
   console.log("2. photos + character (sheet job, ~$0.14)");
   const photos = ["chatGPT-Noam1.png", "chatGPT-Noam2.jpeg", "chatGPT-Noam3.jpeg"];
-  const assetIds: string[] = [];
+  const assetIds: Types.ObjectId[] = [];
   for (const file of photos) {
     const key = `uploads/${userId}/${file}`;
     await storage.putFile(key, resolve(FIXTURES, file), file.endsWith(".png") ? "image/png" : "image/jpeg");
-    const asset = await AssetRepo.create({ userId, storageKey: key, kind: "face", angle: null, qualityChecks: null, moderation: "ok" });
-    assetIds.push(asset._id.toString());
+    const asset = await AssetRepo.create({ userId, storageKey: key, kind: "face" });
+    await AssetRepo.setModeration(asset._id, "ok");
+    assetIds.push(asset._id);
   }
   const { character, job: sheetJob } = await CharacterManager.create(userId, {
     label: "Noam",
     assetIds,
-    consentWording: "smoke test",
+    consentVersion: characterConsent.version,
   });
   await untilJobDone(sheetJob._id);
-  const ready = await CharacterRepo.findById(character._id);
+  const ready = await CharacterRepo.findById(character._id, userId);
   console.log(`  character ${ready?.status}, panels: ${ready?.sheetKeys.join(", ")}`);
   if (ready?.status !== "ready") throw new Error("sheet failed; see job.failureDetail");
 
   console.log("3. project + render (~$2.10)");
   const project = await ProjectManager.create(userId, {
-    templateId: template._id.toString(),
-    characterIds: [character._id.toString()],
+    templateId: template._id,
+    characterIds: [character._id],
     fieldValues: { name: "Noam", date: "Christmas 2026" },
   });
-  const renderJob = await ProjectManager.requestRender(project);
+  const renderJob = await ProjectManager.requestRender(project._id, userId);
   await untilJobDone(renderJob._id);
 
-  const done = await ProjectRepo.findById(project._id);
+  const done = await ProjectRepo.findById(project._id, userId);
   const job = await JobRepo.findById(renderJob._id);
   const steps = await StepRepo.listByJob(renderJob._id);
   console.log("");

@@ -1,67 +1,111 @@
 import type { Types } from "mongoose";
-import { RenderStep } from "./model.js";
-import type { RenderStepData, RenderStepDoc } from "./types.js";
+import { NotFoundError } from "../utils/customErrors.js";
+import { RenderStep, renderStepStatusSchema } from "./model.js";
+import type {
+  CompletedFields,
+  NewRenderStep,
+  RenderStepDoc,
+  RenderStepStatus,
+  SubmittedFields,
+} from "./types.js";
 
+const { queued, submitting, submitted, collecting, completed, failed } =
+  renderStepStatusSchema.enum;
+
+/**
+ * Every status change is a conditional update on the status it leaves, so
+ * two workers holding the same step cannot both move it. A `null` from a
+ * `claim…` method means another worker got there first; the caller stops.
+ */
 export class Repo {
-  static createMany(
-    steps: Array<Pick<RenderStepData, "jobId" | "stepIndex" | "type">>
-  ): Promise<RenderStepDoc[]> {
-    return RenderStep.insertMany(steps);
+  static createMany(newSteps: NewRenderStep[]): Promise<RenderStepDoc[]> {
+    return RenderStep.insertMany(newSteps);
   }
 
-  static findById(id: string | Types.ObjectId): Promise<RenderStepDoc | null> {
-    return RenderStep.findById(id).exec();
+  static findById(id: Types.ObjectId): Promise<RenderStepDoc> {
+    return RenderStep.findById(id)
+      .orFail(() => new NotFoundError("Render step not found", "render_step_not_found"))
+      .exec();
   }
 
-  static listByJob(jobId: string | Types.ObjectId): Promise<RenderStepDoc[]> {
+  static listByJob(jobId: Types.ObjectId): Promise<RenderStepDoc[]> {
     return RenderStep.find({ jobId }).sort({ stepIndex: 1 }).exec();
   }
 
+  /** `null` is normal: a webhook can name a request we never made. */
   static findByVendorRequestId(vendorRequestId: string): Promise<RenderStepDoc | null> {
     return RenderStep.findOne({ vendorRequestId }).exec();
   }
 
-  static markSubmitted(
-    id: string | Types.ObjectId,
-    fields: {
-      model: string;
-      vendorRequestId: string;
-      prompt: string | null;
-      estimatedCostUsd: number | null;
-    }
-  ): Promise<RenderStepDoc | null> {
-    return RenderStep.findByIdAndUpdate(
-      id,
-      { ...fields, status: "submitted", submittedAt: new Date() },
+  /** Taken before a paid vendor call. */
+  static claimForSubmit(id: Types.ObjectId): Promise<RenderStepDoc | null> {
+    return RenderStep.findOneAndUpdate(
+      { _id: id, status: queued },
+      { status: submitting, claimedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
   }
 
-  static markCompleted(
-    id: string | Types.ObjectId,
-    fields: {
-      artifactKey: string | null;
-      actualPrompt?: string | null;
-      billableUnits?: number | null;
-    }
-  ): Promise<RenderStepDoc | null> {
-    return RenderStep.findByIdAndUpdate(
-      id,
-      { ...fields, status: "completed", finishedAt: new Date() },
+  /** An ffmpeg step has no vendor; it is handed straight to finalize. */
+  static handToFinalize(id: Types.ObjectId): Promise<RenderStepDoc | null> {
+    return RenderStep.findOneAndUpdate(
+      { _id: id, status: queued },
+      { status: submitted, submittedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
   }
 
-  static markFailed(id: string | Types.ObjectId, error: string): Promise<RenderStepDoc | null> {
-    return RenderStep.findByIdAndUpdate(
-      id,
-      { status: "failed", error, finishedAt: new Date() },
+  static markSubmitted(id: Types.ObjectId, fields: SubmittedFields): Promise<RenderStepDoc | null> {
+    return RenderStep.findOneAndUpdate(
+      { _id: id, status: submitting },
+      { ...fields, status: submitted, submittedAt: new Date() },
+      { returnDocument: "after" }
+    ).exec();
+  }
+
+  static claimForCollect(id: Types.ObjectId): Promise<RenderStepDoc | null> {
+    return RenderStep.findOneAndUpdate(
+      { _id: id, status: submitted },
+      { status: collecting, claimedAt: new Date() },
+      { returnDocument: "after" }
+    ).exec();
+  }
+
+  /** The vendor is not done yet, so the step goes back to waiting. */
+  static releaseCollect(id: Types.ObjectId): Promise<RenderStepDoc | null> {
+    return RenderStep.findOneAndUpdate(
+      { _id: id, status: collecting },
+      { status: submitted },
+      { returnDocument: "after" }
+    ).exec();
+  }
+
+  static markCompleted(id: Types.ObjectId, fields: CompletedFields): Promise<RenderStepDoc | null> {
+    return RenderStep.findOneAndUpdate(
+      { _id: id, status: collecting },
+      { ...fields, status: completed, finishedAt: new Date() },
+      { returnDocument: "after" }
+    ).exec();
+  }
+
+  static markFailed(id: Types.ObjectId, error: string): Promise<RenderStepDoc | null> {
+    return RenderStep.findOneAndUpdate(
+      { _id: id, status: { $nin: [completed, failed] } },
+      { status: failed, error, finishedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
   }
 
   /** Steps the reconciler polls: submitted to the vendor, no webhook yet. */
-  static listSubmittedSince(before: Date): Promise<RenderStepDoc[]> {
-    return RenderStep.find({ status: "submitted", submittedAt: { $lte: before } }).exec();
+  static listSubmittedBefore(before: Date): Promise<RenderStepDoc[]> {
+    return RenderStep.find({ status: submitted, submittedAt: { $lte: before } }).exec();
+  }
+
+  /** Claims a crashed worker left behind. */
+  static listClaimedBefore(
+    status: Extract<RenderStepStatus, "submitting" | "collecting">,
+    before: Date
+  ): Promise<RenderStepDoc[]> {
+    return RenderStep.find({ status, claimedAt: { $lte: before } }).exec();
   }
 }

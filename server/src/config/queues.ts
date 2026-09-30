@@ -23,6 +23,20 @@ export interface FinalizeJob {
   stepId: string;
 }
 
+/**
+ * No fixed `jobId`: BullMQ silently drops an `add` whose id it still holds,
+ * and a job is enqueued many times over its life (once per step, plus
+ * reconciler retries). Duplicates are expected instead, and made harmless by
+ * the step claims in `renderSteps/repo.ts`. Finished entries are trimmed so
+ * Redis doesn't grow without bound.
+ */
+const JOB_OPTIONS = {
+  attempts: 3,
+  backoff: { type: "exponential", delay: 5000 },
+  removeOnComplete: { count: 1000 },
+  removeOnFail: { count: 5000 },
+};
+
 let connection: Redis | null = null;
 let renders: Queue<RendersJob> | null = null;
 let finalize: Queue<FinalizeJob> | null = null;
@@ -40,7 +54,7 @@ export function rendersQueue(): Queue<RendersJob> {
   if (renders === null) {
     renders = new Queue<RendersJob>(QUEUE_RENDERS, {
       connection: redisConnection(),
-      defaultJobOptions: { attempts: 3, backoff: { type: "exponential", delay: 5000 } },
+      defaultJobOptions: JOB_OPTIONS,
     });
   }
   return renders;
@@ -50,7 +64,7 @@ export function finalizeQueue(): Queue<FinalizeJob> {
   if (finalize === null) {
     finalize = new Queue<FinalizeJob>(QUEUE_FINALIZE, {
       connection: redisConnection(),
-      defaultJobOptions: { attempts: 3, backoff: { type: "exponential", delay: 5000 } },
+      defaultJobOptions: JOB_OPTIONS,
     });
   }
   return finalize;
@@ -61,20 +75,18 @@ export function finalizeQueue(): Queue<FinalizeJob> {
  * only ever calls `add`, so that is all a fake has to provide.
  */
 export interface Enqueuer<T> {
-  add(name: string, data: T, opts?: { jobId?: string }): Promise<unknown>;
+  add(name: string, payload: T): Promise<unknown>;
 }
 
 let rendersOverride: Enqueuer<RendersJob> | null = null;
 let finalizeOverride: Enqueuer<FinalizeJob> | null = null;
 
-export function enqueueRender(data: RendersJob): Promise<unknown> {
-  return (rendersOverride ?? rendersQueue()).add("run", data, { jobId: `render:${data.jobId}` });
+export function enqueueRender(payload: RendersJob): Promise<unknown> {
+  return (rendersOverride ?? rendersQueue()).add("run", payload);
 }
 
-export function enqueueFinalize(data: FinalizeJob): Promise<unknown> {
-  return (finalizeOverride ?? finalizeQueue()).add("collect", data, {
-    jobId: `finalize:${data.stepId}`,
-  });
+export function enqueueFinalize(payload: FinalizeJob): Promise<unknown> {
+  return (finalizeOverride ?? finalizeQueue()).add("collect", payload);
 }
 
 export function setQueuesForTest(

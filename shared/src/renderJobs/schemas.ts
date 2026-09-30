@@ -20,7 +20,9 @@ export type RenderJobStatus = z.infer<typeof renderJobStatusSchema>;
  * Only `nsfw` and `vendor_failed` come from the vendor; the rest are ours.
  * The user-facing difference is the whole point — "your photo was rejected"
  * is actionable and "we're retrying, no charge" is reassuring, where a bare
- * "failed" makes all three a support email.
+ * "failed" makes all three a support email. `stalled` is work that never
+ * started or was interrupted mid-submit; it is failed rather than retried
+ * so nothing is paid for twice.
  */
 export const failureCodeSchema = z.enum([
   "nsfw",
@@ -30,6 +32,7 @@ export const failureCodeSchema = z.enum([
   "ffmpeg_error",
   "insufficient_credits",
   "duration_mismatch",
+  "stalled",
 ]);
 export type FailureCode = z.infer<typeof failureCodeSchema>;
 

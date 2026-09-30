@@ -4,32 +4,20 @@ import { isoDateString, objectIdString, storageKeySchema } from "../common/schem
 export const assetKindSchema = z.enum(["face", "fullBody", "object", "scene"]);
 export type AssetKind = z.infer<typeof assetKindSchema>;
 
-/** Filled in from Rekognition's yaw reading, so a spread of angles can be checked. */
-export const assetAngleSchema = z.enum(["front", "semiProfile", "profile", "couple"]);
-export type AssetAngle = z.infer<typeof assetAngleSchema>;
-
 export const moderationStatusSchema = z.enum(["pending", "ok", "blocked"]);
 export type ModerationStatus = z.infer<typeof moderationStatusSchema>;
 
-/** Stored rather than recalculated, so the UI can still say *why* a photo failed months later. */
-export const qualityChecksSchema = z.object({
-  sharpness: z.number().nullable(),
-  brightness: z.number().nullable(),
-  faceCount: z.number().int().nonnegative().nullable(),
-  eyesOpen: z.boolean().nullable(),
-  sunglasses: z.boolean().nullable(),
-  passed: z.boolean(),
-  failureReasons: z.array(z.string()),
-});
-export type QualityChecks = z.infer<typeof qualityChecksSchema>;
-
+/**
+ * `qualityPassed` is the one thing the product decides on: a photo is usable
+ * or it is not. The quality check's thresholds are ours and live in code;
+ * its raw scores are not stored. `null` means not checked yet.
+ */
 export const assetSchema = z.object({
   _id: objectIdString,
   userId: objectIdString,
   storageKey: storageKeySchema,
   kind: assetKindSchema,
-  angle: assetAngleSchema.nullable(),
-  qualityChecks: qualityChecksSchema.nullable(),
+  qualityPassed: z.boolean().nullable(),
   moderation: moderationStatusSchema,
   createdAt: isoDateString,
 });

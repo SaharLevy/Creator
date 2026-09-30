@@ -2,28 +2,19 @@ engine biome(1.0)
 language js(typescript)
 
 or {
-    JsBinaryExpression(left = $left, right = $right) as $cmp where {
-        $cmp <: r"[\s\S]*[!=]==[\s\S]*",
-        $left <: r"[\s\S]*\.(?:status|moderation|kind|type|reason|occasion|failureCode)",
-        $right <: JsStringLiteralExpression(),
-        register_diagnostic(
-            span = $right,
-            message = "Compare against the shared enum (`characterStatusSchema.enum.ready`), not a string literal. (REVIEW.md: Enums)"
-        )
-    },
-    JsPropertyObjectMember(name = $name, value = $value) where {
-        $name <: r"(?:status|moderation|kind|type|reason|occasion|failureCode|default)",
-        $value <: JsStringLiteralExpression(),
-        register_diagnostic(
-            span = $value,
-            message = "Use the shared enum (`moderationStatusSchema.enum.pending`), not a string literal. (REVIEW.md: Enums)"
-        )
-    },
-    `$_.setStatus($_, $value)` where {
-        $value <: JsStringLiteralExpression(),
-        register_diagnostic(
-            span = $value,
-            message = "Pass the shared enum value, not a string literal. (REVIEW.md: Enums)"
-        )
-    }
+  JsBinaryExpression(left=$left, right=$right) as $cmp where {
+    $cmp <: r"[\s\S]*[!=]==[\s\S]*",
+    $left <: r"[\s\S]*\.(?:status|moderation|kind|type|reason|occasion|failureCode)",
+    $right <: JsStringLiteralExpression(),
+    register_diagnostic(span=$right, message="Compare against the shared enum (`characterStatusSchema.enum.ready`), not a string literal. (REVIEW.md: Enums)")
+  },
+  JsPropertyObjectMember(name=$name, value=$value) where {
+    $name <: r"(?:status|moderation|kind|type|reason|occasion|failureCode|default)",
+    $value <: JsStringLiteralExpression(),
+    register_diagnostic(span=$value, message="Use the shared enum (`moderationStatusSchema.enum.pending`), not a string literal. (REVIEW.md: Enums)")
+  },
+  `$_.setStatus($_, $value)` where {
+    $value <: JsStringLiteralExpression(),
+    register_diagnostic(span=$value, message="Pass the shared enum value, not a string literal. (REVIEW.md: Enums)")
+  }
 }

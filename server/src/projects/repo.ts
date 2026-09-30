@@ -1,36 +1,65 @@
-import type { FailureCode, ProjectStatus } from "@creator/shared";
+import { type FailureCode, type ProjectStatus, projectStatusSchema } from "@creator/shared";
 import type { Types } from "mongoose";
+import { NotFoundError } from "../utils/customErrors.js";
+import type { PaginationQuery } from "../utils/validators.js";
 import { Project } from "./model.js";
-import type { ProjectData, ProjectDoc } from "./types.js";
+import type { NewProject, OverlayConfig, ProjectDoc, ProjectOutputs } from "./types.js";
 
-type CreateProject = Omit<
-  ProjectData,
-  "createdAt" | "updatedAt" | "masterKey" | "exportKey" | "posterKey" | "status" | "failureCode"
->;
+const { rendering } = projectStatusSchema.enum;
+
+const notFound = () => new NotFoundError("Project not found", "project_not_found");
 
 export class Repo {
-  static findById(id: string | Types.ObjectId): Promise<ProjectDoc | null> {
-    return Project.findById(id).exec();
+  /** Scoped to the owner; "not yours" and "doesn't exist" are the same answer. */
+  static findById(id: Types.ObjectId, userId: Types.ObjectId): Promise<ProjectDoc> {
+    return Project.findOne({ _id: id, userId }).orFail(notFound).exec();
   }
 
+  /** Worker-side, by the id a job carries. No user to scope by: the job was scoped when made. */
+  static findForJob(projectId: Types.ObjectId): Promise<ProjectDoc> {
+    return Project.findById(projectId).orFail(notFound).exec();
+  }
+
+  /** `null` is normal: share links get guessed and mistyped. */
   static findByShareSlug(shareSlug: string): Promise<ProjectDoc | null> {
     return Project.findOne({ shareSlug }).exec();
   }
 
-  static listByUser(userId: string | Types.ObjectId): Promise<ProjectDoc[]> {
-    return Project.find({ userId }).sort({ createdAt: -1 }).exec();
+  static listByUser(
+    userId: Types.ObjectId,
+    { page, limit }: PaginationQuery
+  ): Promise<ProjectDoc[]> {
+    return Project.find({ userId })
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .exec();
   }
 
-  static create(data: CreateProject): Promise<ProjectDoc> {
-    return Project.create(data);
+  static create(newProject: NewProject): Promise<ProjectDoc> {
+    return Project.create(newProject);
   }
 
   /**
-   * The one writer of the denormalised `status`. Everything the job
-   * lifecycle needs to reflect on the project goes through here.
+   * Moves the project to `rendering` only if it isn't already, in one write,
+   * so two clicks on the paid button can't start two jobs. `null` means a
+   * render is already running.
+   */
+  static claimForRender(id: Types.ObjectId, userId: Types.ObjectId): Promise<ProjectDoc | null> {
+    return Project.findOneAndUpdate(
+      { _id: id, userId, status: { $ne: rendering } },
+      { status: rendering, failureCode: null },
+      { returnDocument: "after" }
+    ).exec();
+  }
+
+  /**
+   * With `claimForRender`, the only writers of the denormalised `status`.
+   * Everything the job lifecycle needs to reflect on the project goes
+   * through here.
    */
   static setStatus(
-    id: string | Types.ObjectId,
+    id: Types.ObjectId,
     status: ProjectStatus,
     failureCode: FailureCode | null = null
   ): Promise<ProjectDoc | null> {
@@ -41,17 +70,16 @@ export class Repo {
     ).exec();
   }
 
-  static setOutputs(
-    id: string | Types.ObjectId,
-    keys: { masterKey?: string; exportKey?: string; posterKey?: string }
-  ): Promise<ProjectDoc | null> {
-    return Project.findByIdAndUpdate(id, keys, { returnDocument: "after" }).exec();
+  static setOutputs(id: Types.ObjectId, outputs: ProjectOutputs): Promise<ProjectDoc | null> {
+    return Project.findByIdAndUpdate(id, outputs, { returnDocument: "after" }).exec();
   }
 
-  static setOverlay(
-    id: string | Types.ObjectId,
-    overlayConfig: ProjectData["overlayConfig"]
-  ): Promise<ProjectDoc | null> {
+  static setOverlay(id: Types.ObjectId, overlayConfig: OverlayConfig): Promise<ProjectDoc | null> {
     return Project.findByIdAndUpdate(id, { overlayConfig }, { returnDocument: "after" }).exec();
+  }
+
+  /** Rendering projects the orphan sweep checks for a live job. */
+  static listRenderingBefore(before: Date): Promise<ProjectDoc[]> {
+    return Project.find({ status: rendering, updatedAt: { $lte: before } }).exec();
   }
 }

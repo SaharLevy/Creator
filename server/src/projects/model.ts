@@ -63,11 +63,18 @@ const projectSchema = new Schema(
     exportKey: { type: String, default: null },
     posterKey: { type: String, default: null },
     shareSlug: { type: String, required: true, unique: true },
-    status: { type: String, enum: projectStatusSchema.options, required: true, default: "draft" },
+    status: {
+      type: String,
+      enum: projectStatusSchema.options,
+      required: true,
+      default: projectStatusSchema.enum.draft,
+    },
     failureCode: { type: String, enum: [...failureCodeSchema.options, null], default: null },
   },
   { timestamps: true }
 );
+
+projectSchema.index({ status: 1, updatedAt: 1 });
 
 export const Project = model("Project", projectSchema);
 export { overlayConfigSchema, pipelineSnapshotSchema, projectSchema };

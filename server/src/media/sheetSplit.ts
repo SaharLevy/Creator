@@ -52,3 +52,20 @@ export async function splitSheet(sheetPath: string, outDir: string): Promise<str
   }
   return paths;
 }
+
+/**
+ * Where a sheet generation lives in storage. One function, so the job that
+ * writes a sheet and the retention sweep that deletes it can't disagree.
+ * A generation's keys are fixed, so collecting the same sheet twice writes
+ * the same files rather than new ones.
+ */
+export function sheetStorageKeys(
+  characterId: string,
+  generation: number
+): { sheet: string; panels: string[] } {
+  const prefix = `characters/${characterId}/g${generation}`;
+  return {
+    sheet: `${prefix}/sheet.png`,
+    panels: SHEET_PANELS.map((panel) => `${prefix}/${panel}.png`),
+  };
+}

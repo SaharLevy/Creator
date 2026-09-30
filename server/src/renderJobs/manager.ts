@@ -2,14 +2,23 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  characterStatusSchema,
+  failureCodeSchema,
+  projectStatusSchema,
+  renderJobKindSchema,
+  renderJobStatusSchema,
+} from "@creator/shared";
+import type { Types } from "mongoose";
 import { Repo as CharacterRepo } from "../characters/repo.js";
 import type { CharacterDoc } from "../characters/types.js";
 import { enqueueFinalize, enqueueRender } from "../config/queues.js";
 import { type OverlaySpec, posterFrame, renderExport } from "../media/overlay.js";
 import { probeDuration } from "../media/probe.js";
-import { SHEET_PANELS, splitSheet } from "../media/sheetSplit.js";
+import { sheetStorageKeys, splitSheet } from "../media/sheetSplit.js";
 import { Repo as ProjectRepo } from "../projects/repo.js";
 import type { ProjectDoc } from "../projects/types.js";
+import { renderStepStatusSchema, renderStepTypeSchema } from "../renderSteps/model.js";
 import { Repo as StepRepo } from "../renderSteps/repo.js";
 import type { RenderStepDoc } from "../renderSteps/types.js";
 import { getStorage } from "../storage/index.js";
@@ -23,7 +32,8 @@ import type { FailureCode, RenderJobDoc } from "./types.js";
 /**
  * The job lifecycle, called from three places: the API (create), the
  * `renders` worker (runNextStep), and the `finalize` worker (collectStep).
- * The webhook and the reconciler only ever enqueue — they decide nothing.
+ * The webhook and the reconciler only ever enqueue or fail — they never do
+ * a step's work themselves.
  *
  *   create ─▶ renders: runNextStep ─▶ vendor ─▶ webhook/reconciler
  *                 ▲                                    │
@@ -32,40 +42,64 @@ import type { FailureCode, RenderJobDoc } from "./types.js";
  * Every step's input is the previous step's artifact. `runNextStep` finds
  * the lowest unfinished step and either submits it to the vendor (edit,
  * sheet) or hands it to finalize (ffmpeg). `collectStep` reads the result,
- * stores the artifact, and re-enqueues the job for its next step. Both are
- * idempotent: a step already terminal is skipped, so a duplicated webhook
- * or a retried queue job costs nothing.
+ * stores the artifact, and re-enqueues the job for its next step.
+ *
+ * Any of these can run twice for the same step: a duplicate webhook, a
+ * reconciler retry, a worker that crashed after the work but before the
+ * write. Each takes a claim on the step first (`renderSteps/repo.ts`), so
+ * the second run finds the claim gone and does nothing. Outputs go to keys
+ * fixed by the job, so a re-run overwrites with the same bytes instead of
+ * adding more.
  */
 
 const SIGNED_URL_TTL_SECONDS = 60 * 60 * 4;
 const DURATION_TOLERANCE_SECONDS = 0.1;
 const SHEET_SIZE = { width: 3840, height: 2160 } as const;
 const SHEET_QUALITY = "high" as const;
+
+/** A submitted step with no webhook after this long is polled. */
 const POLL_AFTER_MS = 2 * 60 * 1000;
+/** A submitted step with no result after this long is failed. */
 const VENDOR_TIMEOUT_MS = 20 * 60 * 1000;
+/** A submit claim this old means the worker died mid-call. Failed, never resubmitted. */
+const SUBMIT_CLAIM_TIMEOUT_MS = 5 * 60 * 1000;
+/** A collect claim this old means the worker died mid-collect. Released, so it runs again. */
+const COLLECT_CLAIM_TIMEOUT_MS = 10 * 60 * 1000;
+/** A queued step idle this long lost its queue entry; it is enqueued again. */
+const REQUEUE_AFTER_MS = 5 * 60 * 1000;
+/** A queued step idle this long is failed rather than retried forever. */
+const STALL_AFTER_MS = 30 * 60 * 1000;
 
 const SHEET_PROMPT_PATH = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../../prompts/sheet.txt"
 );
 
+const StepStatus = renderStepStatusSchema.enum;
+const StepType = renderStepTypeSchema.enum;
+const JobStatus = renderJobStatusSchema.enum;
+const Failure = failureCodeSchema.enum;
+
+export interface ReconcileResult {
+  polled: number;
+  timedOut: number;
+  requeued: number;
+  stalled: number;
+  released: number;
+}
+
 export class Manager {
+  /** Called after `ProjectRepo.claimForRender`, which already moved the project to `rendering`. */
   static async createRenderJob(
     project: ProjectDoc,
     characters: CharacterDoc[]
   ): Promise<RenderJobDoc> {
     const job = await Repo.create({
-      kind: "render",
+      kind: renderJobKindSchema.enum.render,
       projectId: project._id,
       characterId: null,
       userId: project.userId,
       provider: getProvider().name,
-      status: "queued",
-      creditsHeld: 0,
-      estimatedCostUsd: null,
-      billableUnits: null,
-      failureCode: null,
-      failureDetail: null,
       inputs: {
         sourceVideoKey: project.pipelineSnapshot.sourceVideoKey,
         characters: characters.map((c) => ({
@@ -74,6 +108,7 @@ export class Manager {
           sheetKeys: [...c.sheetKeys],
         })),
         photoKeys: [],
+        sheetGeneration: null,
       },
     });
     await StepRepo.createMany(
@@ -83,124 +118,76 @@ export class Manager {
         type: step.type,
       }))
     );
-    await ProjectRepo.setStatus(project._id, "rendering");
     await enqueueRender({ jobId: job._id.toString() });
     return job;
   }
 
+  /**
+   * The character is already `pending`: a new one by schema default, a
+   * regenerated one by `CharacterRepo.claimForSheet`. The generation this
+   * sheet will become is fixed here, on the job.
+   */
   static async createSheetJob(character: CharacterDoc, photoKeys: string[]): Promise<RenderJobDoc> {
+    const sheetGeneration =
+      character.sheetKeys.length > 0 ? character.generation + 1 : character.generation;
     const job = await Repo.create({
-      kind: "sheet",
+      kind: renderJobKindSchema.enum.sheet,
       projectId: null,
       characterId: character._id,
       userId: character.userId,
       provider: getProvider().name,
-      status: "queued",
-      creditsHeld: 0,
-      estimatedCostUsd: null,
-      billableUnits: null,
-      failureCode: null,
-      failureDetail: null,
-      inputs: { sourceVideoKey: null, characters: [], photoKeys },
+      inputs: { sourceVideoKey: null, characters: [], photoKeys, sheetGeneration },
     });
-    await StepRepo.createMany([{ jobId: job._id, stepIndex: 0, type: "sheet" }]);
-    await CharacterRepo.setStatus(character._id, "pending");
+    await StepRepo.createMany([{ jobId: job._id, stepIndex: 0, type: StepType.sheet }]);
     await enqueueRender({ jobId: job._id.toString() });
     return job;
   }
 
-  /** `renders` worker. Submits the next vendor step, or hands an ffmpeg step to finalize. */
-  static async runNextStep(jobId: string): Promise<void> {
+  /**
+   * `renders` worker. Looks at the lowest step not yet completed and acts
+   * only if it is still `queued`; anything else is in flight or finished,
+   * and belongs to whoever holds it.
+   */
+  static async runNextStep(jobId: Types.ObjectId): Promise<void> {
     const job = await Repo.findById(jobId);
-    if (job === null) throw new Error(`Job ${jobId} not found`);
-    if (job.status !== "queued" && job.status !== "processing") return;
+    if (!isActive(job)) return;
 
     const steps = await StepRepo.listByJob(job._id);
-    const step = steps.find((s) => s.status === "queued");
+    if (steps.length === 0) return;
+    const step = steps.find((s) => s.status !== StepStatus.completed);
     if (step === undefined) {
-      if (steps.every((s) => s.status === "completed")) await Manager.completeJob(job, steps);
+      await Manager.completeJob(job, steps);
       return;
     }
+    if (step.status !== StepStatus.queued) return;
 
-    if (step.type === "ffmpeg") {
-      await enqueueFinalize({ stepId: step._id.toString() });
-      return;
-    }
-
-    const storage = getStorage();
-    const webhookUrl = process.env.VENDOR_WEBHOOK_URL ?? null;
-
-    try {
-      const provider = providerFor(job);
-      if (step.type === "sheet") {
-        const photoUrls = await Promise.all(
-          job.inputs.photoKeys.map((k) => storage.signedGetUrl(k, SIGNED_URL_TTL_SECONDS))
-        );
-        const prompt = await readFile(SHEET_PROMPT_PATH, "utf8");
-        const submitted = await provider.submitSheet(
-          { photoUrls, prompt, size: SHEET_SIZE, quality: SHEET_QUALITY },
-          webhookUrl
-        );
-        await StepRepo.markSubmitted(step._id, {
-          model: submitted.model,
-          vendorRequestId: submitted.providerJobId,
-          prompt,
-          estimatedCostUsd: submitted.estimatedCostUsd,
-        });
-      } else {
-        const project = await Manager.projectOf(job);
-        const template = project.pipelineSnapshot.steps[step.stepIndex];
-        if (template?.promptTemplate == null) {
-          throw new Error(`Step ${step.stepIndex} of job ${jobId} has no prompt template`);
-        }
-        const fieldValues = Object.fromEntries(project.fieldValues);
-        const built = buildEditPrompt(template.promptTemplate, job.inputs.characters, fieldValues);
-        const sourceVideoUrl = await storage.signedGetUrl(
-          job.inputs.sourceVideoKey as string,
-          SIGNED_URL_TTL_SECONDS
-        );
-        const referenceImageUrls = await Promise.all(
-          built.referenceKeys.map((k) => storage.signedGetUrl(k, SIGNED_URL_TTL_SECONDS))
-        );
-        const submitted = await provider.submitEdit(
-          {
-            sourceVideoUrl,
-            referenceImageUrls,
-            prompt: built.prompt,
-            durationSeconds: project.pipelineSnapshot.durationSeconds,
-            resolution: project.pipelineSnapshot.resolution,
-            aspectRatio: project.pipelineSnapshot.aspectRatio,
-            audio: project.pipelineSnapshot.audio,
-            seed: project.pipelineSnapshot.seed,
-          },
-          webhookUrl
-        );
-        await StepRepo.markSubmitted(step._id, {
-          model: submitted.model,
-          vendorRequestId: submitted.providerJobId,
-          prompt: built.prompt,
-          estimatedCostUsd: submitted.estimatedCostUsd,
-        });
+    if (step.type === StepType.ffmpeg) {
+      if ((await StepRepo.handToFinalize(step._id)) !== null) {
+        await enqueueFinalize({ stepId: step._id.toString() });
       }
-      if (job.status === "queued") await Repo.markProcessing(job._id);
+      return;
+    }
+
+    if ((await StepRepo.claimForSubmit(step._id)) === null) return;
+    try {
+      await Manager.submit(job, step);
+      await Repo.markProcessing(job._id);
     } catch (err) {
       await StepRepo.markFailed(step._id, messageOf(err));
-      await Manager.failJob(job, "vendor_failed", messageOf(err));
+      await Manager.failJob(job, Failure.vendor_failed, messageOf(err));
     }
   }
 
   /** `finalize` worker. Reads a finished step's result and moves the job on. */
-  static async collectStep(stepId: string): Promise<void> {
+  static async collectStep(stepId: Types.ObjectId): Promise<void> {
     const step = await StepRepo.findById(stepId);
-    if (step === null) throw new Error(`Step ${stepId} not found`);
-    if (step.status === "completed" || step.status === "failed") return;
     const job = await Repo.findById(step.jobId);
-    if (job === null) throw new Error(`Job ${step.jobId} not found`);
-    if (job.status !== "processing" && job.status !== "queued") return;
+    if (!isActive(job)) return;
+    if ((await StepRepo.claimForCollect(step._id)) === null) return;
 
     const scratch = await mkdtemp(join(tmpdir(), `creator-${job._id}-`));
     try {
-      if (step.type === "ffmpeg") {
+      if (step.type === StepType.ffmpeg) {
         await Manager.collectFfmpeg(job, step, scratch);
       } else {
         await Manager.collectVendor(job, step, scratch);
@@ -209,7 +196,7 @@ export class Manager {
       await StepRepo.markFailed(step._id, messageOf(err));
       await Manager.failJob(
         job,
-        step.type === "ffmpeg" ? "ffmpeg_error" : "vendor_failed",
+        step.type === StepType.ffmpeg ? Failure.ffmpeg_error : Failure.vendor_failed,
         messageOf(err)
       );
     } finally {
@@ -226,47 +213,169 @@ export class Manager {
   static async onWebhook(event: WebhookEvent): Promise<"enqueued" | "ignored" | "unknown"> {
     const step = await StepRepo.findByVendorRequestId(event.providerJobId);
     if (step === null) return "unknown";
-    if (step.status !== "submitted") return "ignored";
+    if (step.status !== StepStatus.submitted) return "ignored";
     await enqueueFinalize({ stepId: step._id.toString() });
     return "enqueued";
   }
 
   /**
-   * The sweeper. Anything submitted and not heard back from is polled —
-   * the webhook may have been lost, or there is no public URL in dev —
-   * and anything past the vendor timeout is failed and refunded.
+   * The sweeper, once a minute from the worker. Every check only looks at
+   * records older than its cutoff, and every action is safe to repeat:
+   *
+   * - submitted and quiet → polled (the webhook may be lost, or dev has no
+   *   public URL); quiet past the vendor timeout → failed.
+   * - claimed for submit and abandoned → failed as `stalled`. The vendor may
+   *   have the request, so submitting again could charge twice.
+   * - claimed for collect and abandoned → released, and collected again.
+   * - queued and idle → its queue entry was lost, so it is enqueued again;
+   *   idle past the stall cutoff → failed as `stalled`.
    */
-  static async reconcile(now = new Date()): Promise<{ polled: number; timedOut: number }> {
-    const stale = await StepRepo.listSubmittedSince(new Date(now.getTime() - POLL_AFTER_MS));
-    let polled = 0;
-    let timedOut = 0;
-    for (const step of stale) {
+  static async reconcile(now = new Date()): Promise<ReconcileResult> {
+    const result: ReconcileResult = {
+      polled: 0,
+      timedOut: 0,
+      requeued: 0,
+      stalled: 0,
+      released: 0,
+    };
+    const ago = (ms: number) => new Date(now.getTime() - ms);
+
+    for (const step of await StepRepo.listSubmittedBefore(ago(POLL_AFTER_MS))) {
       const age = now.getTime() - (step.submittedAt?.getTime() ?? now.getTime());
       if (age > VENDOR_TIMEOUT_MS) {
-        const job = await Repo.findById(step.jobId);
         await StepRepo.markFailed(step._id, "vendor_timeout");
-        if (job !== null)
-          await Manager.failJob(
-            job,
-            "vendor_timeout",
-            `No result after ${Math.round(age / 60000)} min`
-          );
-        timedOut += 1;
+        await Manager.failJob(
+          await Repo.findById(step.jobId),
+          Failure.vendor_timeout,
+          `No result after ${Math.round(age / 60000)} min`
+        );
+        result.timedOut += 1;
       } else {
         await enqueueFinalize({ stepId: step._id.toString() });
-        polled += 1;
+        result.polled += 1;
       }
     }
-    return { polled, timedOut };
+
+    const abandonedSubmits = await StepRepo.listClaimedBefore(
+      StepStatus.submitting,
+      ago(SUBMIT_CLAIM_TIMEOUT_MS)
+    );
+    for (const step of abandonedSubmits) {
+      await StepRepo.markFailed(step._id, "interrupted mid-submit");
+      await Manager.failJob(
+        await Repo.findById(step.jobId),
+        Failure.stalled,
+        "Worker stopped during the vendor call"
+      );
+      result.stalled += 1;
+    }
+
+    const abandonedCollects = await StepRepo.listClaimedBefore(
+      StepStatus.collecting,
+      ago(COLLECT_CLAIM_TIMEOUT_MS)
+    );
+    for (const step of abandonedCollects) {
+      if ((await StepRepo.releaseCollect(step._id)) !== null) result.released += 1;
+    }
+
+    for (const job of await Repo.listActiveBefore(ago(REQUEUE_AFTER_MS))) {
+      const steps = await StepRepo.listByJob(job._id);
+      if (steps.length === 0) {
+        await Manager.failJob(job, Failure.stalled, "Job was created without steps");
+        result.stalled += 1;
+        continue;
+      }
+      const step = steps.find((s) => s.status !== StepStatus.completed);
+      if (step !== undefined && step.status !== StepStatus.queued) continue;
+      const previous = step === undefined ? steps.at(-1) : steps[step.stepIndex - 1];
+      const idle = now.getTime() - (previous?.finishedAt ?? job.createdAt).getTime();
+      if (idle > STALL_AFTER_MS) {
+        if (step !== undefined) await StepRepo.markFailed(step._id, "never started");
+        await Manager.failJob(job, Failure.stalled, "Queue entry lost");
+        result.stalled += 1;
+      } else if (idle > REQUEUE_AFTER_MS) {
+        await enqueueRender({ jobId: job._id.toString() });
+        result.requeued += 1;
+      }
+    }
+    return result;
   }
 
   static async failJob(job: RenderJobDoc, code: FailureCode, detail: string | null): Promise<void> {
-    const status = code === "nsfw" ? "nsfw" : "failed";
-    await Repo.markFailed(job._id, status, code, detail);
-    if (job.projectId != null) await ProjectRepo.setStatus(job.projectId, "failed", code);
-    if (job.characterId != null) {
-      await CharacterRepo.setStatus(job.characterId, code === "nsfw" ? "rejected" : "failed");
+    const refused = code === Failure.nsfw;
+    const failed = await Repo.markFailed(
+      job._id,
+      refused ? JobStatus.nsfw : JobStatus.failed,
+      code,
+      detail
+    );
+    if (failed === null) return;
+    if (job.projectId != null) {
+      await ProjectRepo.setStatus(job.projectId, projectStatusSchema.enum.failed, code);
     }
+    if (job.characterId != null) {
+      await CharacterRepo.setStatus(
+        job.characterId,
+        refused ? characterStatusSchema.enum.rejected : characterStatusSchema.enum.failed
+      );
+    }
+  }
+
+  private static async submit(job: RenderJobDoc, step: RenderStepDoc): Promise<void> {
+    const provider = providerFor(job);
+    const storage = getStorage();
+    const webhookUrl = process.env.VENDOR_WEBHOOK_URL ?? null;
+
+    if (step.type === StepType.sheet) {
+      const photoUrls = await Promise.all(
+        job.inputs.photoKeys.map((k) => storage.signedGetUrl(k, SIGNED_URL_TTL_SECONDS))
+      );
+      const prompt = await readFile(SHEET_PROMPT_PATH, "utf8");
+      const submitted = await provider.submitSheet(
+        { photoUrls, prompt, size: SHEET_SIZE, quality: SHEET_QUALITY },
+        webhookUrl
+      );
+      await StepRepo.markSubmitted(step._id, {
+        model: submitted.model,
+        vendorRequestId: submitted.providerJobId,
+        prompt,
+        estimatedCostUsd: submitted.estimatedCostUsd,
+      });
+      return;
+    }
+
+    const project = await Manager.projectOf(job);
+    const template = project.pipelineSnapshot.steps[step.stepIndex];
+    if (template?.promptTemplate == null) {
+      throw new Error(`Step ${step.stepIndex} of job ${job._id} has no prompt template`);
+    }
+    const sourceVideoKey = job.inputs.sourceVideoKey;
+    if (sourceVideoKey == null) throw new Error(`Render job ${job._id} has no source video`);
+    const fieldValues = Object.fromEntries(project.fieldValues);
+    const built = buildEditPrompt(template.promptTemplate, job.inputs.characters, fieldValues);
+    const sourceVideoUrl = await storage.signedGetUrl(sourceVideoKey, SIGNED_URL_TTL_SECONDS);
+    const referenceImageUrls = await Promise.all(
+      built.referenceKeys.map((k) => storage.signedGetUrl(k, SIGNED_URL_TTL_SECONDS))
+    );
+    const submitted = await provider.submitEdit(
+      {
+        sourceVideoUrl,
+        referenceImageUrls,
+        prompt: built.prompt,
+        durationSeconds: project.pipelineSnapshot.durationSeconds,
+        resolution: project.pipelineSnapshot.resolution,
+        aspectRatio: project.pipelineSnapshot.aspectRatio,
+        audio: project.pipelineSnapshot.audio,
+        seed: project.pipelineSnapshot.seed,
+      },
+      webhookUrl
+    );
+    await StepRepo.markSubmitted(step._id, {
+      model: submitted.model,
+      vendorRequestId: submitted.providerJobId,
+      prompt: built.prompt,
+      estimatedCostUsd: submitted.estimatedCostUsd,
+    });
   }
 
   private static async collectVendor(
@@ -281,34 +390,42 @@ export class Manager {
       providerJobId: step.vendorRequestId,
       model: step.model,
     });
-    if (status.state === "pending" || status.state === "running") return;
+    if (status.state === "pending" || status.state === "running") {
+      await StepRepo.releaseCollect(step._id);
+      return;
+    }
     if (status.state === "failed") {
       await StepRepo.markFailed(step._id, status.reason);
-      await Manager.failJob(job, status.refused ? "nsfw" : "vendor_failed", status.reason);
+      await Manager.failJob(
+        job,
+        status.refused ? Failure.nsfw : Failure.vendor_failed,
+        status.reason
+      );
       return;
     }
 
     const storage = getStorage();
+    // biome-ignore lint/plugin: `kind` here is the vendor result union from video/, not a shared enum
     if (status.kind === "image") {
-      if (job.characterId == null) throw new Error("Sheet job has no character");
-      const character = await CharacterRepo.findById(job.characterId);
-      if (character === null) throw new Error("Character vanished mid-sheet");
+      if (job.characterId == null || job.inputs.sheetGeneration == null) {
+        throw new Error(`Sheet job ${job._id} has no character or generation`);
+      }
+      const character = await CharacterRepo.findById(job.characterId, job.userId);
+      const generation = job.inputs.sheetGeneration;
+      const keys = sheetStorageKeys(character._id.toString(), generation);
       const sheetPath = join(scratch, "sheet.png");
       await downloadToFile(status.url, sheetPath);
-      const generation =
-        character.sheetKeys.length > 0 ? character.generation + 1 : character.generation;
-      const prefix = `characters/${character._id}/g${generation}`;
-      await storage.putFile(`${prefix}/sheet.png`, sheetPath, "image/png");
-      const panels = await splitSheet(sheetPath, scratch);
-      const keys: string[] = [];
-      for (const [i, panel] of SHEET_PANELS.entries()) {
-        const key = `${prefix}/${panel}.png`;
-        await storage.putFile(key, panels[i] as string, "image/png");
-        keys.push(key);
+      await storage.putFile(keys.sheet, sheetPath, "image/png");
+      const panelPaths = await splitSheet(sheetPath, scratch);
+      if (panelPaths.length !== keys.panels.length) {
+        throw new Error(`Expected ${keys.panels.length} panels, got ${panelPaths.length}`);
       }
-      await CharacterRepo.setSheet(character._id, keys, generation);
+      for (const [i, key] of keys.panels.entries()) {
+        await storage.putFile(key, panelPaths[i] as string, "image/png");
+      }
+      await CharacterRepo.setSheet(character._id, keys.panels, generation);
       await StepRepo.markCompleted(step._id, {
-        artifactKey: `${prefix}/sheet.png`,
+        artifactKey: keys.sheet,
         billableUnits: status.billableUnits,
       });
       await enqueueRender({ jobId: job._id.toString() });
@@ -327,7 +444,7 @@ export class Manager {
       );
       await Manager.failJob(
         job,
-        "duration_mismatch",
+        Failure.duration_mismatch,
         `Vendor returned ${observed.toFixed(2)}s for a ${expected}s template`
       );
       return;
@@ -387,23 +504,27 @@ export class Manager {
   }
 
   private static async completeJob(job: RenderJobDoc, steps: RenderStepDoc[]): Promise<void> {
-    await Repo.markCompleted(job._id, {
+    const completed = await Repo.markCompleted(job._id, {
       billableUnits: sumOrNull(steps.map((s) => s.billableUnits)),
       estimatedCostUsd: sumOrNull(steps.map((s) => s.estimatedCostUsd)),
     });
-    if (job.projectId != null) await ProjectRepo.setStatus(job.projectId, "complete");
+    if (completed !== null && job.projectId != null) {
+      await ProjectRepo.setStatus(job.projectId, projectStatusSchema.enum.complete);
+    }
   }
 
   private static async projectOf(job: RenderJobDoc): Promise<ProjectDoc> {
     if (job.projectId == null) throw new Error(`Job ${job._id} has no project`);
-    const project = await ProjectRepo.findById(job.projectId);
-    if (project === null) throw new Error(`Project ${job.projectId} not found`);
-    return project;
+    return ProjectRepo.findForJob(job.projectId);
   }
 }
 
 type OverlayStyle = Omit<OverlaySpec, "line1" | "line2">;
 type OverlayDefaults = OverlayStyle & { lineFields: string[] };
+
+function isActive(job: RenderJobDoc): boolean {
+  return job.status === JobStatus.queued || job.status === JobStatus.processing;
+}
 
 /** First render of a project: no style chosen yet, so the template's is used and then saved. */
 function styleFromDefaults(defaults: OverlayDefaults | null): OverlayStyle | null {
