@@ -41,6 +41,12 @@ Rules marked **[lint]** are enforced by a Biome plugin in `biome/`, so
 - **A sweep only touches records older than a cutoff** (minutes, a named
   constant). A record created a second ago may have its next write still in
   flight, so the sweep must not treat it as stuck.
+- **A write that follows a check is conditional on what the check saw.**
+  `findOneAndUpdate({ _id, status: seen })`, never an unconditional
+  `setStatus`, because something may have moved the record in between.
+- **Never throw away a result we paid for.** Before failing vendor work on a
+  timeout, ask the vendor. "Couldn't read the status" (network, 429, 5xx) is
+  not "the render failed": retry the read.
 - **A queue job id is unique per enqueue**, or the queue drops the add. BullMQ
   silently ignores an `add` whose `jobId` it still holds.
 - **A soft delete doesn't overwrite an earlier soft delete.** Filter on

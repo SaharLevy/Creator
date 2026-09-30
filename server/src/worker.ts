@@ -53,24 +53,27 @@ for (const w of [renders, finalize]) {
 /**
  * One tick, every sweep. Each only touches records older than its own
  * cutoff and is safe to run twice, so an overlapping tick costs queries,
- * not correctness.
+ * not correctness. One sweep failing doesn't stop the others.
  */
 async function sweep(): Promise<void> {
-  const jobs = await RenderJobManager.reconcile();
-  const orphanCharacters = await CharacterManager.failOrphans();
-  const orphanProjects = await ProjectManager.failOrphans();
-  const purged = await CharacterManager.purgeDeleted();
-  const counts = { ...jobs, orphanCharacters, orphanProjects, purged };
-  const nonZero = Object.entries(counts).filter(([, n]) => n > 0);
-  if (nonZero.length > 0) {
-    console.log(`[reconcile] ${nonZero.map(([k, n]) => `${k} ${n}`).join(", ")}`);
+  const sweeps: Array<[string, () => Promise<unknown>]> = [
+    ["jobs", () => RenderJobManager.reconcile()],
+    ["orphanCharacters", () => CharacterManager.failOrphans()],
+    ["orphanProjects", () => ProjectManager.failOrphans()],
+    ["purged", () => CharacterManager.purgeDeleted()],
+  ];
+  for (const [name, run] of sweeps) {
+    try {
+      const outcome = await run();
+      if (outcome !== 0) console.log(`[reconcile] ${name} ${JSON.stringify(outcome)}`);
+    } catch (err) {
+      console.error(`[reconcile] ${name}: ${err instanceof Error ? err.message : err}`);
+    }
   }
 }
 
 const reconciler = setInterval(() => {
-  sweep().catch((err: unknown) =>
-    console.error(`[reconcile] ${err instanceof Error ? err.message : err}`)
-  );
+  void sweep();
 }, RECONCILE_EVERY_MS);
 
 console.log(`Worker up: renders x${vendorConcurrency}, finalize x${Math.max(1, cpus().length)}`);

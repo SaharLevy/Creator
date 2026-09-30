@@ -2,8 +2,9 @@ import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 
 /**
- * Two queues, not one. `renders` submits paid vendor calls and its limit is
- * the vendor's concurrency cap — I/O-bound, it fires a request and waits.
+ * Two queues, not one. `renders` submits paid vendor calls, capped at the
+ * vendor's concurrency limit. It submits and returns; the result comes back
+ * through the webhook or the reconciler.
  * `finalize` is FFmpeg, CPU-bound, and would otherwise hold a vendor slot
  * while encoding. Each has its own `Worker` in worker.ts with its own
  * concurrency.

@@ -20,7 +20,7 @@ import { Repo as ProjectRepo } from "../projects/repo.js";
 import type { ProjectDoc } from "../projects/types.js";
 import { renderStepStatusSchema, renderStepTypeSchema } from "../renderSteps/model.js";
 import { Repo as StepRepo } from "../renderSteps/repo.js";
-import type { RenderStepDoc } from "../renderSteps/types.js";
+import type { RenderStepDoc, SubmittedFields } from "../renderSteps/types.js";
 import { getStorage } from "../storage/index.js";
 import { downloadToFile } from "../utils/download.js";
 import { getProvider } from "../video/index.js";
@@ -59,16 +59,25 @@ const SHEET_QUALITY = "high" as const;
 
 /** A submitted step with no webhook after this long is polled. */
 const POLL_AFTER_MS = 2 * 60 * 1000;
-/** A submitted step with no result after this long is failed. */
+/** A step the vendor says is running, with no result after this long, is failed. */
 const VENDOR_TIMEOUT_MS = 20 * 60 * 1000;
+/**
+ * A step still waiting in the vendor's own queue, or one we can't get a
+ * status for, is given longer: fal queues requests past the account's
+ * concurrency cap, and a paid render mustn't be thrown away for waiting.
+ */
+const VENDOR_QUEUE_TIMEOUT_MS = 60 * 60 * 1000;
 /** A submit claim this old means the worker died mid-call. Failed, never resubmitted. */
 const SUBMIT_CLAIM_TIMEOUT_MS = 5 * 60 * 1000;
 /** A collect claim this old means the worker died mid-collect. Released, so it runs again. */
 const COLLECT_CLAIM_TIMEOUT_MS = 10 * 60 * 1000;
-/** A queued step idle this long lost its queue entry; it is enqueued again. */
+/**
+ * A queued step idle this long lost its queue entry; it is enqueued again.
+ * It is never failed for waiting: the reconciler runs in the worker
+ * process, so a step can only sit this long while the workers were down,
+ * and they're back by the time this runs.
+ */
 const REQUEUE_AFTER_MS = 5 * 60 * 1000;
-/** A queued step idle this long is failed rather than retried forever. */
-const STALL_AFTER_MS = 30 * 60 * 1000;
 
 const SHEET_PROMPT_PATH = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -173,8 +182,9 @@ export class Manager {
       await Manager.submit(job, step);
       await Repo.markProcessing(job._id);
     } catch (err) {
-      await StepRepo.markFailed(step._id, messageOf(err));
-      await Manager.failJob(job, Failure.vendor_failed, messageOf(err));
+      if ((await StepRepo.markFailed(step._id, StepStatus.submitting, messageOf(err))) !== null) {
+        await Manager.failJob(job, Failure.vendor_failed, messageOf(err));
+      }
     }
   }
 
@@ -193,12 +203,13 @@ export class Manager {
         await Manager.collectVendor(job, step, scratch);
       }
     } catch (err) {
-      await StepRepo.markFailed(step._id, messageOf(err));
-      await Manager.failJob(
-        job,
-        step.type === StepType.ffmpeg ? Failure.ffmpeg_error : Failure.vendor_failed,
-        messageOf(err)
-      );
+      if ((await StepRepo.markFailed(step._id, StepStatus.collecting, messageOf(err))) !== null) {
+        await Manager.failJob(
+          job,
+          step.type === StepType.ffmpeg ? Failure.ffmpeg_error : Failure.vendor_failed,
+          messageOf(err)
+        );
+      }
     } finally {
       await rm(scratch, { recursive: true, force: true });
     }
@@ -223,12 +234,13 @@ export class Manager {
    * records older than its cutoff, and every action is safe to repeat:
    *
    * - submitted and quiet → polled (the webhook may be lost, or dev has no
-   *   public URL); quiet past the vendor timeout → failed.
+   *   public URL). Past the vendor timeout the vendor is asked first; only a
+   *   render it still reports as unfinished is failed.
    * - claimed for submit and abandoned → failed as `stalled`. The vendor may
    *   have the request, so submitting again could charge twice.
    * - claimed for collect and abandoned → released, and collected again.
-   * - queued and idle → its queue entry was lost, so it is enqueued again;
-   *   idle past the stall cutoff → failed as `stalled`.
+   * - queued and idle → its queue entry was lost, so it is enqueued again.
+   *   A job whose steps are all done is enqueued too, so it completes.
    */
   static async reconcile(now = new Date()): Promise<ReconcileResult> {
     const result: ReconcileResult = {
@@ -242,17 +254,15 @@ export class Manager {
 
     for (const step of await StepRepo.listSubmittedBefore(ago(POLL_AFTER_MS))) {
       const age = now.getTime() - (step.submittedAt?.getTime() ?? now.getTime());
-      if (age > VENDOR_TIMEOUT_MS) {
-        await StepRepo.markFailed(step._id, "vendor_timeout");
-        await Manager.failJob(
-          await Repo.findById(step.jobId),
-          Failure.vendor_timeout,
-          `No result after ${Math.round(age / 60000)} min`
-        );
-        result.timedOut += 1;
-      } else {
+      const outcome =
+        age > VENDOR_TIMEOUT_MS && step.type !== StepType.ffmpeg
+          ? await Manager.expireIfUnfinished(step, age)
+          : "poll";
+      if (outcome === "poll") {
         await enqueueFinalize({ stepId: step._id.toString() });
         result.polled += 1;
+      } else if (outcome === "timedOut") {
+        result.timedOut += 1;
       }
     }
 
@@ -261,7 +271,12 @@ export class Manager {
       ago(SUBMIT_CLAIM_TIMEOUT_MS)
     );
     for (const step of abandonedSubmits) {
-      await StepRepo.markFailed(step._id, "interrupted mid-submit");
+      const failed = await StepRepo.markFailed(
+        step._id,
+        StepStatus.submitting,
+        "interrupted mid-submit"
+      );
+      if (failed === null) continue;
       await Manager.failJob(
         await Repo.findById(step.jobId),
         Failure.stalled,
@@ -289,16 +304,46 @@ export class Manager {
       if (step !== undefined && step.status !== StepStatus.queued) continue;
       const previous = step === undefined ? steps.at(-1) : steps[step.stepIndex - 1];
       const idle = now.getTime() - (previous?.finishedAt ?? job.createdAt).getTime();
-      if (idle > STALL_AFTER_MS) {
-        if (step !== undefined) await StepRepo.markFailed(step._id, "never started");
-        await Manager.failJob(job, Failure.stalled, "Queue entry lost");
-        result.stalled += 1;
-      } else if (idle > REQUEUE_AFTER_MS) {
+      if (idle > REQUEUE_AFTER_MS) {
         await enqueueRender({ jobId: job._id.toString() });
         result.requeued += 1;
       }
     }
     return result;
+  }
+
+  /**
+   * A submitted step past the vendor timeout. The vendor is asked before
+   * anything is failed: a finished or failed render is handed to collect
+   * like any other, so a result we paid for is never thrown away. Only a
+   * render still unfinished past its limit is failed.
+   */
+  private static async expireIfUnfinished(
+    step: RenderStepDoc,
+    age: number
+  ): Promise<"poll" | "wait" | "timedOut"> {
+    const job = await Repo.findById(step.jobId);
+    if (!isActive(job) || step.vendorRequestId == null || step.model == null) return "poll";
+    let state: "pending" | "running" | "done" | "failed" | "unreachable";
+    try {
+      state = (
+        await providerFor(job).getStatus({ providerJobId: step.vendorRequestId, model: step.model })
+      ).state;
+    } catch {
+      state = "unreachable";
+    }
+    if (state === "done" || state === "failed") return "poll";
+    const limit = state === "running" ? VENDOR_TIMEOUT_MS : VENDOR_QUEUE_TIMEOUT_MS;
+    if (age <= limit) return "wait";
+    if ((await StepRepo.markFailed(step._id, StepStatus.submitted, "vendor_timeout")) === null) {
+      return "wait";
+    }
+    await Manager.failJob(
+      job,
+      Failure.vendor_timeout,
+      `No result after ${Math.round(age / 60000)} min`
+    );
+    return "timedOut";
   }
 
   static async failJob(job: RenderJobDoc, code: FailureCode, detail: string | null): Promise<void> {
@@ -335,7 +380,7 @@ export class Manager {
         { photoUrls, prompt, size: SHEET_SIZE, quality: SHEET_QUALITY },
         webhookUrl
       );
-      await StepRepo.markSubmitted(step._id, {
+      await Manager.recordSubmit(step, {
         model: submitted.model,
         vendorRequestId: submitted.providerJobId,
         prompt,
@@ -370,12 +415,26 @@ export class Manager {
       },
       webhookUrl
     );
-    await StepRepo.markSubmitted(step._id, {
+    await Manager.recordSubmit(step, {
       model: submitted.model,
       vendorRequestId: submitted.providerJobId,
       prompt: built.prompt,
       estimatedCostUsd: submitted.estimatedCostUsd,
     });
+  }
+
+  /**
+   * The vendor has the request and will bill for it. If the step moved
+   * while we were submitting (the reconciler failed it as abandoned), the
+   * write finds nothing; the request id is logged so the orphaned render
+   * can be found in the vendor's dashboard.
+   */
+  private static async recordSubmit(step: RenderStepDoc, fields: SubmittedFields): Promise<void> {
+    if ((await StepRepo.markSubmitted(step._id, fields)) === null) {
+      console.error(
+        `[submit] step ${step._id} moved during submit; vendor request ${fields.vendorRequestId} is orphaned`
+      );
+    }
   }
 
   private static async collectVendor(
@@ -386,16 +445,26 @@ export class Manager {
     if (step.vendorRequestId == null || step.model == null) {
       throw new Error(`Step ${step._id} was never submitted`);
     }
-    const status = await providerFor(job).getStatus({
-      providerJobId: step.vendorRequestId,
-      model: step.model,
-    });
+    const provider = providerFor(job);
+    let status: Awaited<ReturnType<VideoProvider["getStatus"]>>;
+    try {
+      status = await provider.getStatus({
+        providerJobId: step.vendorRequestId,
+        model: step.model,
+      });
+    } catch (err) {
+      console.error(
+        `[collect] step ${step._id}: status check failed, will retry: ${messageOf(err)}`
+      );
+      await StepRepo.releaseCollect(step._id);
+      return;
+    }
     if (status.state === "pending" || status.state === "running") {
       await StepRepo.releaseCollect(step._id);
       return;
     }
     if (status.state === "failed") {
-      await StepRepo.markFailed(step._id, status.reason);
+      await StepRepo.markFailed(step._id, StepStatus.collecting, status.reason);
       await Manager.failJob(
         job,
         status.refused ? Failure.nsfw : Failure.vendor_failed,
@@ -440,6 +509,7 @@ export class Manager {
     if (Math.abs(observed - expected) > DURATION_TOLERANCE_SECONDS) {
       await StepRepo.markFailed(
         step._id,
+        StepStatus.collecting,
         `duration ${observed.toFixed(2)}s, expected ${expected}s`
       );
       await Manager.failJob(

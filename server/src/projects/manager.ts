@@ -1,10 +1,5 @@
 import { randomBytes } from "node:crypto";
-import {
-  characterStatusSchema,
-  failureCodeSchema,
-  projectStatusSchema,
-  templateStatusSchema,
-} from "@creator/shared";
+import { characterStatusSchema, templateStatusSchema } from "@creator/shared";
 import type { Types } from "mongoose";
 import { Repo as CharacterRepo } from "../characters/repo.js";
 import type { CharacterDoc } from "../characters/types.js";
@@ -103,12 +98,7 @@ export class Manager {
     let failed = 0;
     for (const project of stale) {
       if (await RenderJobRepo.hasActiveRenderJob(project._id)) continue;
-      await Repo.setStatus(
-        project._id,
-        projectStatusSchema.enum.failed,
-        failureCodeSchema.enum.stalled
-      );
-      failed += 1;
+      if ((await Repo.failOrphan(project._id)) !== null) failed += 1;
     }
     return failed;
   }

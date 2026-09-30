@@ -432,6 +432,7 @@ describe("webhook and reconciler", () => {
     finalizeQ.length = 0;
 
     await RenderStep.updateOne({ _id: step._id }, { submittedAt: new Date(now - 25 * 60 * 1000) });
+    fake.pendingCalls = 1;
     expect(await Manager.reconcile(new Date(now))).toMatchObject({ polled: 0, timedOut: 1 });
     expect((await ProjectRepo.findById(project._id, userId))?.failureCode).toBe("vendor_timeout");
   });

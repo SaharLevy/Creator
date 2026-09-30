@@ -88,9 +88,18 @@ export class Repo {
     ).exec();
   }
 
-  static markFailed(id: Types.ObjectId, error: string): Promise<RenderStepDoc | null> {
+  /**
+   * `from` is the status the caller saw. If the step has moved since (a
+   * worker claimed it in between), nothing is written and the caller gets
+   * `null`, so it doesn't fail a step someone else is paying for.
+   */
+  static markFailed(
+    id: Types.ObjectId,
+    from: RenderStepStatus,
+    error: string
+  ): Promise<RenderStepDoc | null> {
     return RenderStep.findOneAndUpdate(
-      { _id: id, status: { $nin: [completed, failed] } },
+      { _id: id, status: from },
       { status: failed, error, finishedAt: new Date() },
       { returnDocument: "after" }
     ).exec();

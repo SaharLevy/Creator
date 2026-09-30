@@ -286,8 +286,13 @@ export class FalProvider implements VideoProvider {
 
 /**
  * A 422 with `content_policy_violation` is the model refusing the input —
- * the one failure the user can act on. Everything else is the vendor's
- * problem or ours. fal does not bill a request that did not complete.
+ * the one failure the user can act on. Any other 4xx is the request itself
+ * failing. fal does not bill a request that did not complete.
+ *
+ * A network error, a 429 or a 5xx says nothing about the render, only that
+ * we couldn't read it this time. Those are rethrown, so the caller retries
+ * the read instead of failing a render that may have finished and been
+ * paid for.
  */
 function failureOf(err: unknown): JobStatus {
   if (err instanceof ValidationError) {
@@ -295,7 +300,7 @@ function failureOf(err: unknown): JobStatus {
     const reason = err.fieldErrors.map((e) => `${e.loc.join(".")}: ${e.msg}`).join("; ");
     return { state: "failed", reason: reason || "Unprocessable request", refused, billable: false };
   }
-  if (err instanceof ApiError) {
+  if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
     return {
       state: "failed",
       reason: `HTTP ${err.status}: ${JSON.stringify(err.body)}`,
@@ -303,12 +308,7 @@ function failureOf(err: unknown): JobStatus {
       billable: false,
     };
   }
-  return {
-    state: "failed",
-    reason: err instanceof Error ? err.message : String(err),
-    refused: false,
-    billable: false,
-  };
+  throw err;
 }
 
 function mimeOf(path: string): string {

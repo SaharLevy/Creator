@@ -84,6 +84,11 @@ export interface VideoProvider {
   readonly name: string;
   submitEdit(req: EditRequest, webhookUrl: string | null): Promise<Submitted>;
   submitSheet(req: SheetRequest, webhookUrl: string | null): Promise<Submitted>;
+  /**
+   * `failed` means the render failed. When the status can't be read at all
+   * (network, rate limit, vendor 5xx) this throws instead, and the caller
+   * tries again later.
+   */
   getStatus(ref: JobRef): Promise<JobStatus>;
   /** Returns the event when the signature checks out, null when it does not. */
   verifyWebhook(

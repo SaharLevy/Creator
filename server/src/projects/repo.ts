@@ -1,11 +1,16 @@
-import { type FailureCode, type ProjectStatus, projectStatusSchema } from "@creator/shared";
+import {
+  type FailureCode,
+  failureCodeSchema,
+  type ProjectStatus,
+  projectStatusSchema,
+} from "@creator/shared";
 import type { Types } from "mongoose";
 import { NotFoundError } from "../utils/customErrors.js";
 import type { PaginationQuery } from "../utils/validators.js";
 import { Project } from "./model.js";
 import type { NewProject, OverlayConfig, ProjectDoc, ProjectOutputs } from "./types.js";
 
-const { rendering } = projectStatusSchema.enum;
+const { rendering, failed } = projectStatusSchema.enum;
 
 const notFound = () => new NotFoundError("Project not found", "project_not_found");
 
@@ -76,6 +81,18 @@ export class Repo {
 
   static setOverlay(id: Types.ObjectId, overlayConfig: OverlayConfig): Promise<ProjectDoc | null> {
     return Project.findByIdAndUpdate(id, { overlayConfig }, { returnDocument: "after" }).exec();
+  }
+
+  /**
+   * Only if it is still `rendering`: a job that finished between the sweep's
+   * check and this write keeps its outcome.
+   */
+  static failOrphan(id: Types.ObjectId): Promise<ProjectDoc | null> {
+    return Project.findOneAndUpdate(
+      { _id: id, status: rendering },
+      { status: failed, failureCode: failureCodeSchema.enum.stalled },
+      { returnDocument: "after" }
+    ).exec();
   }
 
   /** Rendering projects the orphan sweep checks for a live job. */

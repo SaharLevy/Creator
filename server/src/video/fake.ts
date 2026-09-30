@@ -11,8 +11,9 @@ import type {
 
 /**
  * An in-memory vendor for tests and dry runs. Every job completes on the
- * next `getStatus` call unless a test scripted otherwise with `willFail` /
- * `willRefuse`. `outputUrl` is whatever the test wants finalize to download
+ * next `getStatus` call unless a test scripted otherwise with `willFail`,
+ * `willRefuse`, `pendingCalls` (reports running) or `unreachableCalls`
+ * (throws, as a network error would). `outputUrl` is whatever the test wants finalize to download
  * — a `file://` path to a fixture, usually. Webhook verification accepts a
  * body that says `{"request_id": "...", "status": "OK"}` and nothing else,
  * so a route test can post one by hand.
@@ -31,6 +32,7 @@ export class FakeProvider implements VideoProvider {
   willFail: string | null = null;
   willRefuse = false;
   pendingCalls = 0;
+  unreachableCalls = 0;
 
   async submitEdit(req: EditRequest): Promise<Submitted> {
     const ref = { providerJobId: randomUUID(), model: "fake/edit" };
@@ -45,6 +47,10 @@ export class FakeProvider implements VideoProvider {
   }
 
   async getStatus(ref: JobRef): Promise<JobStatus> {
+    if (this.unreachableCalls > 0) {
+      this.unreachableCalls -= 1;
+      throw new Error("fake: status unreachable");
+    }
     if (this.pendingCalls > 0) {
       this.pendingCalls -= 1;
       return { state: "running" };

@@ -6,7 +6,7 @@ import type { PaginationQuery } from "../utils/validators.js";
 import { Character } from "./model.js";
 import type { CharacterDoc, CharacterStatus, NewCharacter } from "./types.js";
 
-const { pending, ready } = characterStatusSchema.enum;
+const { pending, ready, failed } = characterStatusSchema.enum;
 
 const notFound = () => new NotFoundError("Character not found", "character_not_found");
 
@@ -88,6 +88,18 @@ export class Repo {
     )
       .orFail(notFound)
       .exec();
+  }
+
+  /**
+   * Only if it is still `pending`: a sheet that landed between the sweep's
+   * check and this write keeps its `ready`.
+   */
+  static failOrphan(id: Types.ObjectId): Promise<CharacterDoc | null> {
+    return Character.findOneAndUpdate(
+      { _id: id, status: pending },
+      { status: failed },
+      { returnDocument: "after" }
+    ).exec();
   }
 
   /** Pending characters the orphan sweep checks for a live sheet job. */

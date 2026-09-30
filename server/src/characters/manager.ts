@@ -1,4 +1,4 @@
-import { characterConsent, characterStatusSchema, moderationStatusSchema } from "@creator/shared";
+import { characterConsent, moderationStatusSchema } from "@creator/shared";
 import type { Types } from "mongoose";
 import { Repo as AssetRepo } from "../assets/repo.js";
 import type { AssetDoc } from "../assets/types.js";
@@ -103,8 +103,7 @@ export class Manager {
     let failed = 0;
     for (const character of stale) {
       if (await RenderJobRepo.hasActiveSheetJob(character._id)) continue;
-      await Repo.setStatus(character._id, characterStatusSchema.enum.failed);
-      failed += 1;
+      if ((await Repo.failOrphan(character._id)) !== null) failed += 1;
     }
     return failed;
   }

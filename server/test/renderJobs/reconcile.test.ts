@@ -193,17 +193,93 @@ describe("reconcile", () => {
     expect((await JobRepo.findById(job._id)).status).toBe("queued");
   });
 
-  it("fails a job as stalled when its queued first step has idled past the stall cutoff", async () => {
+  it("never fails a queued step for waiting; after downtime it is enqueued again", async () => {
     const now = new Date();
     const { job, step } = await queuedSheetJob();
     await ageJob(job._id, 31 * MINUTE, now);
 
-    expect(await Manager.reconcile(now)).toMatchObject({ requeued: 0, stalled: 1 });
-    expect(rendersQ).toHaveLength(0);
-    const failed = await JobRepo.findById(job._id);
-    expect(failed.status).toBe("failed");
-    expect(failed.failureCode).toBe("stalled");
+    expect(await Manager.reconcile(now)).toMatchObject({ requeued: 1, stalled: 0 });
+    expect(rendersQ).toEqual([{ jobId: job._id.toString() }]);
+    expect((await JobRepo.findById(job._id)).status).toBe("queued");
+    expect((await StepRepo.findById(step._id)).status).toBe("queued");
+  });
+
+  it("completes a job whose steps all finished while its queue entry was lost", async () => {
+    const now = new Date();
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await StepRepo.claimForCollect(step._id);
+    await StepRepo.markCompleted(step._id, { artifactKey: "k" });
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { finishedAt: new Date(now.getTime() - 40 * MINUTE) }
+    );
+    await ageJob(job._id, 45 * MINUTE, now);
+
+    expect(await Manager.reconcile(now)).toMatchObject({ requeued: 1, stalled: 0 });
+    await Manager.runNextStep(new Types.ObjectId(rendersQ[0]?.jobId));
+    expect((await JobRepo.findById(job._id)).status).toBe("completed");
+  });
+
+  it("asks the vendor before timing out, and collects a render that already finished", async () => {
+    const now = new Date();
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { submittedAt: new Date(now.getTime() - 25 * MINUTE) }
+    );
+
+    expect(await Manager.reconcile(now)).toMatchObject({ polled: 1, timedOut: 0 });
+    expect(finalizeQ).toEqual([{ stepId: step._id.toString() }]);
+    expect((await StepRepo.findById(step._id)).status).toBe("submitted");
+    expect((await JobRepo.findById(job._id)).status).toBe("processing");
+  });
+
+  it("times out a render the vendor still reports as running", async () => {
+    const now = new Date();
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { submittedAt: new Date(now.getTime() - 25 * MINUTE) }
+    );
+    fake.pendingCalls = 1;
+
+    expect(await Manager.reconcile(now)).toMatchObject({ polled: 0, timedOut: 1 });
     expect((await StepRepo.findById(step._id)).status).toBe("failed");
+    expect((await JobRepo.findById(job._id)).failureCode).toBe("vendor_timeout");
+  });
+
+  it("gives a render it can't get a status for until the longer queue limit", async () => {
+    const now = new Date();
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { submittedAt: new Date(now.getTime() - 25 * MINUTE) }
+    );
+    fake.unreachableCalls = 1;
+    expect(await Manager.reconcile(now)).toMatchObject({ polled: 0, timedOut: 0 });
+    expect((await StepRepo.findById(step._id)).status).toBe("submitted");
+
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { submittedAt: new Date(now.getTime() - 61 * MINUTE) }
+    );
+    fake.unreachableCalls = 1;
+    expect(await Manager.reconcile(now)).toMatchObject({ timedOut: 1 });
+    expect((await JobRepo.findById(job._id)).failureCode).toBe("vendor_timeout");
+  });
+
+  it("releases a collect when the vendor status can't be read, instead of failing it", async () => {
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    fake.unreachableCalls = 1;
+
+    await Manager.collectStep(step._id);
+    expect((await StepRepo.findById(step._id)).status).toBe("submitted");
+    expect((await JobRepo.findById(job._id)).status).toBe("processing");
   });
 
   it("fails a job created without steps as stalled", async () => {
