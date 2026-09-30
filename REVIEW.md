@@ -18,8 +18,8 @@ Rules marked **[lint]** are enforced by a Biome plugin in `biome/`, so
   same code, so a response never reveals which ids exist.
 - **Single-document lookups use `.orFail(() => new NotFoundError(...))`** in the
   repo. They don't return `null` for the caller to remember to check. Return
-  `null` only where a miss is a normal outcome (e.g. "does this email exist"),
-  and name the method so it says so (`findByEmailIfExists`).
+  `null` only where a miss is a normal outcome (a webhook naming a request we
+  never made, a mistyped share link), and say why in the method's JSDoc.
 - **Many-by-ids lookups check the count.** Dedupe the requested ids, then throw if
   fewer documents come back. `orFail` doesn't catch partial matches.
 - **Two writes that must both happen are one unit.** If the second write can

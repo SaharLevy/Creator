@@ -1,0 +1,193 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { characterConsent } from "@creator/shared";
+import { Types } from "mongoose";
+import { Repo as AssetRepo } from "../../src/assets/repo.js";
+import { Repo as CharacterRepo } from "../../src/characters/repo.js";
+import { type FinalizeJob, type RendersJob, setQueuesForTest } from "../../src/config/queues.js";
+import { sheetStorageKeys } from "../../src/media/sheetSplit.js";
+import { Manager } from "../../src/projects/manager.js";
+import { Project } from "../../src/projects/model.js";
+import { RenderJob } from "../../src/renderJobs/model.js";
+import { DiskStorage } from "../../src/storage/disk.js";
+import { setStorage } from "../../src/storage/index.js";
+import { Repo as TemplateRepo } from "../../src/templates/repo.js";
+import { FakeProvider } from "../../src/video/fake.js";
+import { setProvider } from "../../src/video/index.js";
+import { useMongo } from "../setup/mongo.js";
+
+/**
+ * Project rules with in-memory Mongo, the fake vendor and array queues.
+ * Characters are made ready by writing their sheet keys directly; no job
+ * here is drained, so no FFmpeg fixtures are needed.
+ */
+useMongo();
+
+const MINUTE = 60 * 1000;
+
+let dir: string;
+const rendersQ: RendersJob[] = [];
+const finalizeQ: FinalizeJob[] = [];
+const userId = new Types.ObjectId();
+const otherUserId = new Types.ObjectId();
+
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), "creator-projects-"));
+});
+
+beforeEach(() => {
+  rmSync(join(dir, "storage"), { recursive: true, force: true });
+  setStorage(new DiskStorage(join(dir, "storage")));
+  setProvider(new FakeProvider());
+  rendersQ.length = 0;
+  finalizeQ.length = 0;
+  setQueuesForTest(
+    { add: async (_n, payload) => rendersQ.push(payload) },
+    { add: async (_n, payload) => finalizeQ.push(payload) }
+  );
+});
+
+afterAll(() => {
+  setProvider(null);
+  setStorage(null);
+  setQueuesForTest(null, null);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function makeTemplate() {
+  return TemplateRepo.create({
+    slug: "santa",
+    title: "Santa",
+    version: 1,
+    occasions: ["christmas"],
+    sourceVideoKey: "templates/santa/source.mp4",
+    previewKey: "templates/santa/preview.mp4",
+    status: "live",
+    costCredits: 10,
+    durationSeconds: 3,
+    resolution: "720p",
+    aspectRatio: "9:16",
+    seed: 42,
+    audio: true,
+    fieldSchema: [
+      {
+        key: "name",
+        label: "Name",
+        kind: "overlay",
+        inputType: "text",
+        maxLength: 40,
+        required: true,
+      },
+    ],
+    pipeline: [
+      {
+        type: "edit",
+        promptTemplate:
+          "{{face:0}} is the face; {{front:0}}, {{side:0}}, {{back:0}} the body. Edit Video 1: the man is replaced by {{face:0}}. Everything else as in Video 1.",
+      },
+      {
+        type: "ffmpeg",
+        overlayDefaults: {
+          lineFields: ["name"],
+          font: "playfair",
+          color: "#F5E6C8",
+          position: "lower-third",
+          fadeInAt: 1,
+        },
+      },
+    ],
+  });
+}
+
+/** Ready without running a sheet job: the sheet keys are written directly. */
+async function makeReadyCharacter(owner: Types.ObjectId = userId) {
+  const assetIds: Types.ObjectId[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const asset = await AssetRepo.create({
+      userId: owner,
+      storageKey: `uploads/${owner}/p${i}.jpg`,
+      kind: "face",
+    });
+    await AssetRepo.setModeration(asset._id, "ok");
+    assetIds.push(asset._id);
+  }
+  const character = await CharacterRepo.create({
+    userId: owner,
+    label: "Me",
+    assetIds,
+    consent: { ...characterConsent, acceptedAt: new Date() },
+  });
+  await CharacterRepo.setSheet(
+    character._id,
+    sheetStorageKeys(character._id.toString(), 1).panels,
+    1
+  );
+  return character;
+}
+
+async function makeProject(templateId: Types.ObjectId) {
+  const character = await makeReadyCharacter();
+  return Manager.create(userId, {
+    templateId,
+    characterIds: [character._id],
+    fieldValues: { name: "Noam" },
+  });
+}
+
+describe("create", () => {
+  it("rejects another user's character with character_not_found", async () => {
+    const template = await makeTemplate();
+    const theirs = await makeReadyCharacter(otherUserId);
+    await expect(
+      Manager.create(userId, {
+        templateId: template._id,
+        characterIds: [theirs._id],
+        fieldValues: { name: "Noam" },
+      })
+    ).rejects.toMatchObject({ code: "character_not_found" });
+    expect(await Project.countDocuments()).toBe(0);
+  });
+});
+
+describe("requestRender", () => {
+  it("creates one job when two render requests race", async () => {
+    const project = await makeProject((await makeTemplate())._id);
+    const results = await Promise.allSettled([
+      Manager.requestRender(project._id, userId),
+      Manager.requestRender(project._id, userId),
+    ]);
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({
+      code: "render_in_progress",
+    });
+    expect(await RenderJob.countDocuments({ projectId: project._id })).toBe(1);
+    expect(rendersQ).toHaveLength(1);
+  });
+});
+
+describe("failOrphans", () => {
+  it("fails a stale rendering project with no job as stalled, and leaves a fresh one", async () => {
+    const now = new Date();
+    const template = await makeTemplate();
+    const orphan = await makeProject(template._id);
+    const fresh = await makeProject(template._id);
+    await Project.updateOne(
+      { _id: orphan._id },
+      { status: "rendering", updatedAt: new Date(now.getTime() - 6 * MINUTE) },
+      { timestamps: false }
+    );
+    await Project.updateOne({ _id: fresh._id }, { status: "rendering" });
+
+    expect(await Manager.failOrphans(now)).toBe(1);
+    const failed = await Project.findById(orphan._id);
+    expect(failed?.status).toBe("failed");
+    expect(failed?.failureCode).toBe("stalled");
+    const untouched = await Project.findById(fresh._id);
+    expect(untouched?.status).toBe("rendering");
+    expect(untouched?.failureCode).toBeNull();
+  });
+});

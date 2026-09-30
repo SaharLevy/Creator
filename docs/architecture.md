@@ -112,13 +112,12 @@ The photos they upload. Separate from projects because the same photo gets reuse
 | userId _[index]_ | Owner | Every query is "this user's photos". Index it. |
 | storageKey | `uploads/abc/photo3.jpg` | A path, not a full link. Links change if you switch to a CDN or a different bucket; the path never does. Build the link when you need it. |
 | kind | `face \| fullBody \| object \| scene` | An enum so adding a kind later is one line. Only add values a template actually uses — an unused enum value is a label nothing acts on. |
-| angle | `front \| semiProfile \| profile \| couple` | You want a spread of angles, not five copies of the same pose. Recording the angle is the only way to check they have one. Rekognition's yaw reading fills this in automatically. |
-| qualityChecks | Sharpness, brightness, face count… | Stored rather than recalculated so the UI can say *why* a photo was rejected, months later. |
+| qualityPassed | Boolean or null | The quality check's verdict: usable or not. `null` until the check runs. Only the verdict is stored — the thresholds are ours and live in code, and nothing in the product reads the raw scores (decided 2026-09-30). |
 | moderation _[trap]_ | `pending \| ok \| blocked` | Your product puts a person's face into a video. That's lovely for a family and it's also exactly the tool for putting someone into a video they never agreed to. One API call at upload. Easy to postpone, expensive to retrofit after an incident. |
 
 **One API call does three jobs**
 
-Rekognition's `DetectFaces` returns pose (yaw, pitch, roll), quality (brightness, sharpness), sunglasses, eyes open, and how many faces are in frame. That covers nearly your whole do/don't list — moderation, quality checking, *and* auto-sorting front from profile.
+Rekognition's `DetectFaces` returns pose (yaw, pitch, roll), quality (brightness, sharpness), sunglasses, eyes open, and how many faces are in frame. That covers nearly your whole do/don't list — moderation and quality checking. The scores are turned into one `qualityPassed` verdict at check time. Pose is not stored: an `angle` field was dropped (2026-09-30) because nothing read it; add it back when an angle-spread check exists.
 
 At roughly a dollar per thousand images, a user uploading a dozen photos costs about a cent. Not a cost to think about.
 
@@ -135,9 +134,9 @@ Without it, a user picks the same twelve files from a grid every time they make 
 | assetIds[] | References to the usable photos | Referenced, not embedded — one photo can belong to a character and still be used loose elsewhere. Only photos that passed checks are kept, so the length is the usable count: minimum three *after* quality checks, not three uploaded. Three blurry photos produce a blurry render and a refund request. |
 | sheetKeys[] _[money]_ | Storage keys of the four panels, in order: face, front, side, back | What actually gets sent to the video vendor, as Image 1–4 in this order. Generated once from the photos, then reused for every render this character appears in. Order is load-bearing: the edit prompt says "Image 1 is the face, Image 2–4 are the same man from the front, the left side and the back". |
 | status _[index]_ | `pending \| ready \| rejected \| failed` | Sheet generation is a paid, slow, asynchronous call like any other. A character isn't usable until it lands. `rejected` is the image model refusing the source photos, which is a different conversation with the user than `failed`. |
-| generation | 1, 2, 3… | A version counter. A new sheet goes under a new folder (`characters/<id>/g2/`) and bumps this; it never overwrites. A re-render always uses the *current* sheet — characters exist so people can update them (decided 2026-09-25). Each render job records the generation it sent, so an old job stays explainable. Old sheet files are kept for now; deleting them belongs to the storage deletion policy. |
-| consent _[trap]_ | `{ acceptedAt, wording }` | Captured at character creation, before any upload is accepted. Store the exact wording shown, not a boolean — a boolean tells you nothing about what they agreed to when someone disputes it eighteen months later. This is also the closest thing you have to the vendors' "authorized real-person asset" paperwork. |
-| deletedAt | Date or null | Soft delete. Projects point at characters, and a hard delete would orphan them mid-render. |
+| generation | 1, 2, 3… | A version counter. A new sheet goes under a new folder (`characters/<id>/g2/`) and bumps this; it never overwrites. A re-render always uses the *current* sheet — characters exist so people can update them (decided 2026-09-25). Each render job records the generation it sent, so an old job stays explainable. Old sheet files are kept while the character exists. |
+| consent _[trap]_ | `{ version, wording, acceptedAt }` | Captured at character creation, before any upload is accepted. Store the exact wording shown, not a boolean — a boolean tells you nothing about what they agreed to when someone disputes it eighteen months later. The text lives in one place (`characterConsent` in shared): the client shows it and sends back only the version; the server rejects an old version and stores its own copy of the wording, never the client's (decided 2026-09-30). This is also the closest thing you have to the vendors' "authorized real-person asset" paperwork. |
+| deletedAt | Date or null | Soft delete. Projects point at characters, and a hard delete would orphan them mid-render. Thirty days later a sweep deletes every sheet generation from storage and then the document; the source photos stay in the user's library (decided 2026-09-30). |
 
 ### Character sheets
 
@@ -202,7 +201,7 @@ One attempt at producing the video. A project is the order; a job is one trip to
 | estimatedCostUsd / billableUnits | Sums of the steps' | Written when the job completes. The estimate is what the vendor quoted at submit; the units are what it billed. Together they tell you your real margin per template. |
 | failureCode | Enum, see below | An enum rather than free text so you can query it. "How many nsfw blocks this week" is one line with an enum and impossible with prose. |
 | failureDetail | Raw vendor message | For you, not the user. Whatever the vendor actually said, kept verbatim for debugging. |
-| inputs | `sourceVideoKey`, `characters[]`, `photoKeys[]` | What was actually sent, frozen: the source clip, each character's id, sheet generation and panel keys, or the photos for a sheet. A re-render is a new job with the current sheet; this is how an old one stays explainable. |
+| inputs | `sourceVideoKey`, `characters[]`, `photoKeys[]`, `sheetGeneration` | What was actually sent, frozen: the source clip, each character's id, sheet generation and panel keys, or the photos for a sheet. A re-render is a new job with the current sheet; this is how an old one stays explainable. On a sheet job, `sheetGeneration` is the generation the result will become, fixed at creation so collecting the same result twice can't bump it twice. |
 | startedAt | Timestamp | When the first step went to the vendor. Stuck work is found through `renderSteps.submittedAt`, where the vendor request actually lives. |
 | finishedAt | Timestamp | Render duration, which is what you'll quote users and what tells you when the vendor is slowing down. |
 
@@ -220,6 +219,10 @@ Only two of these come from the vendor. The rest are yours, and they're the ones
 'duration_mismatch'     output length != the template's authored length,
                         so every overlay timing is wrong. Caught by an
                         assertion in finalize, not by the vendor.
+'stalled'               a worker died mid-submit, or the queue lost the
+                        job. Failed, never resubmitted — the vendor may
+                        already have it, and resubmitting is a second
+                        charge. Refund.
 ```
 
 The user-facing difference is the point. "Your photo was rejected" is actionable. "We're retrying, no charge" is reassuring. Without the field all three read as "failed" and each one becomes a support email.
@@ -241,7 +244,7 @@ If either stops being true, this collapses into the job. It isn't load-bearing t
 | jobId _[index]_ | Parent job | Every lookup is "this job's steps". |
 | stepIndex | 0, 1, 2… | Position in the pipeline. Retry means "find the lowest index that isn't finished". |
 | type | `edit \| ffmpeg \| sheet` | Which handler runs it, and which queue it belongs in. |
-| status _[index]_ | `queued \| submitted \| completed \| failed` | Makes every handler idempotent: a step that is already terminal is skipped, and the webhook only acts on `submitted`. Compound index with `submittedAt` for the reconciler. |
+| status _[index]_ | `queued \| submitting \| submitted \| collecting \| completed \| failed` | Makes every handler idempotent. `submitting` and `collecting` are claims: a worker takes one with a conditional update before paid or slow work, so a duplicate queue entry finds it taken and does nothing. The webhook only acts on `submitted`. Compound indexes with `submittedAt` and `claimedAt` for the reconciler. |
 | model | Vendor model identifier | `alibaba/wan-3.0-prime/reference-to-video`, `openai/gpt-image-2.5/flare/edit`. Recorded per step because when quality shifts you need to know what actually ran — and fal needs it to look the request up. |
 | vendorRequestId _[index]_ | Id the vendor returned | This index is not optional. Every incoming webhook looks up its step by this value — without it, every webhook scans the collection. Unique and sparse, with no default: a stored null would collide. |
 | prompt | The exact text sent | After placeholders were filled. |
@@ -250,6 +253,7 @@ If either stops being true, this collapses into the job. It isn't load-bearing t
 | estimatedCostUsd / billableUnits | Vendor's quote at submit / what it billed | Summed onto the job when it completes. |
 | error | Why it failed | For debugging. |
 | submittedAt | Timestamp | The reconciler's input: a step quiet for two minutes is polled, one quiet for twenty fails as `vendor_timeout`. |
+| claimedAt | Timestamp | When the current claim was taken. A `submitting` claim five minutes old means the worker died mid-call: failed as `stalled`, never resubmitted. A `collecting` claim ten minutes old is released and collected again, because collecting is free. |
 
 ### `creditLedger`
 
