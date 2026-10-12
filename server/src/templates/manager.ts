@@ -1,3 +1,4 @@
+import { toIdString } from "../utils/ids.js";
 import { Repo } from "./repo.js";
 import type { TemplateDoc, TemplateResponse } from "./types.js";
 
@@ -18,7 +19,7 @@ export class Manager {
    */
   static toResponse(template: TemplateDoc): TemplateResponse {
     return {
-      _id: template._id.toString(),
+      _id: toIdString(template._id),
       slug: template.slug,
       title: template.title,
       version: template.version,

@@ -69,6 +69,9 @@ Rules marked **[lint]** are enforced by a Biome plugin in `biome/`, so
   ObjectIds once, in `validation.ts`, via `objectId` in `utils/validators.ts`
   (shared's `objectIdString` plus a `.transform()`). `shared/` stays strings,
   because the client imports it.
+- **Ids in `shared/` are `ObjectIdString`**, a branded string, never a bare
+  `string` and never mongoose's `Types`. A response builds one with
+  `toIdString()` from `utils/ids.ts`, not `.toString()`.
 - **Enums, not string literals [lint].** A value from a shared enum is written
   as `characterStatusSchema.enum.pending`, including in Mongoose `default:`.
   Internal TypeScript unions inside `video/` (`state: "done"`) are exempt.

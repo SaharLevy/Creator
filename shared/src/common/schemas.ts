@@ -8,7 +8,16 @@ import { z } from "zod";
  * The Mongoose schemas in `server/src/<model>/model.ts` are written separately.
  */
 
-export const objectIdString = z.string().regex(/^[0-9a-f]{24}$/, "expected an ObjectId string");
+/**
+ * An id as it crosses the API: a 24-char hex string, branded so a random
+ * string can't be passed where an id is expected. Still a plain string at
+ * run time. The server turns it into `Types.ObjectId` in `utils/validators.ts`.
+ */
+export const objectIdString = z
+  .string()
+  .regex(/^[0-9a-f]{24}$/, "expected an ObjectId string")
+  .brand<"ObjectId">();
+export type ObjectIdString = z.infer<typeof objectIdString>;
 
 export const isoDateString = z.iso.datetime();
 
