@@ -2,14 +2,15 @@ import { createHash, createPublicKey, verify as verifySignature } from "node:cry
 import { openAsBlob } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ApiError, createFalClient, ValidationError } from "@fal-ai/client";
-import type {
-  EditRequest,
-  JobRef,
-  JobStatus,
-  SheetRequest,
-  Submitted,
-  VideoProvider,
-  WebhookEvent,
+import {
+  type EditRequest,
+  type JobRef,
+  type JobStatus,
+  providerNameSchema,
+  type SheetRequest,
+  type Submitted,
+  type VideoProvider,
+  type WebhookEvent,
 } from "./provider.js";
 
 /**
@@ -51,7 +52,7 @@ type SheetOutput = {
 type Jwk = { kty: string; crv: string; kid: string; x: string };
 
 export class FalProvider implements VideoProvider {
-  readonly name = "fal-wan";
+  readonly name = providerNameSchema.enum["fal-wan"];
 
   private readonly credentials: string;
   private jwks: { keys: Jwk[]; fetchedAt: number } | null = null;

@@ -10,8 +10,6 @@ import type { PaginationQuery } from "../utils/validators.js";
 import { Project } from "./model.js";
 import type { NewProject, OverlayConfig, ProjectDoc, ProjectOutputs } from "./types.js";
 
-const { rendering, failed } = projectStatusSchema.enum;
-
 const notFound = () => new NotFoundError("Project not found", "project_not_found");
 
 export class Repo {
@@ -52,8 +50,8 @@ export class Repo {
    */
   static claimForRender(id: Types.ObjectId, userId: Types.ObjectId): Promise<ProjectDoc | null> {
     return Project.findOneAndUpdate(
-      { _id: id, userId, status: { $ne: rendering } },
-      { status: rendering, failureCode: null },
+      { _id: id, userId, status: { $ne: projectStatusSchema.enum.rendering } },
+      { status: projectStatusSchema.enum.rendering, failureCode: null },
       { returnDocument: "after" }
     ).exec();
   }
@@ -89,14 +87,17 @@ export class Repo {
    */
   static failOrphan(id: Types.ObjectId): Promise<ProjectDoc | null> {
     return Project.findOneAndUpdate(
-      { _id: id, status: rendering },
-      { status: failed, failureCode: failureCodeSchema.enum.stalled },
+      { _id: id, status: projectStatusSchema.enum.rendering },
+      { status: projectStatusSchema.enum.failed, failureCode: failureCodeSchema.enum.stalled },
       { returnDocument: "after" }
     ).exec();
   }
 
   /** Rendering projects the orphan sweep checks for a live job. */
   static listRenderingBefore(before: Date): Promise<ProjectDoc[]> {
-    return Project.find({ status: rendering, updatedAt: { $lte: before } }).exec();
+    return Project.find({
+      status: projectStatusSchema.enum.rendering,
+      updatedAt: { $lte: before },
+    }).exec();
   }
 }

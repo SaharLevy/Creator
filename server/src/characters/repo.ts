@@ -6,8 +6,6 @@ import type { PaginationQuery } from "../utils/validators.js";
 import { Character } from "./model.js";
 import type { CharacterDoc, CharacterStatus, NewCharacter } from "./types.js";
 
-const { pending, ready, failed } = characterStatusSchema.enum;
-
 const notFound = () => new NotFoundError("Character not found", "character_not_found");
 
 export class Repo {
@@ -57,8 +55,8 @@ export class Repo {
    */
   static claimForSheet(id: Types.ObjectId, userId: Types.ObjectId): Promise<CharacterDoc | null> {
     return Character.findOneAndUpdate(
-      { _id: id, userId, deletedAt: null, status: { $ne: pending } },
-      { status: pending },
+      { _id: id, userId, deletedAt: null, status: { $ne: characterStatusSchema.enum.pending } },
+      { status: characterStatusSchema.enum.pending },
       { returnDocument: "after" }
     ).exec();
   }
@@ -74,7 +72,7 @@ export class Repo {
   ): Promise<CharacterDoc | null> {
     return Character.findByIdAndUpdate(
       id,
-      { sheetKeys, generation, status: ready },
+      { sheetKeys, generation, status: characterStatusSchema.enum.ready },
       { returnDocument: "after" }
     ).exec();
   }
@@ -96,15 +94,19 @@ export class Repo {
    */
   static failOrphan(id: Types.ObjectId): Promise<CharacterDoc | null> {
     return Character.findOneAndUpdate(
-      { _id: id, status: pending },
-      { status: failed },
+      { _id: id, status: characterStatusSchema.enum.pending },
+      { status: characterStatusSchema.enum.failed },
       { returnDocument: "after" }
     ).exec();
   }
 
   /** Pending characters the orphan sweep checks for a live sheet job. */
   static listPendingBefore(before: Date): Promise<CharacterDoc[]> {
-    return Character.find({ status: pending, deletedAt: null, updatedAt: { $lte: before } }).exec();
+    return Character.find({
+      status: characterStatusSchema.enum.pending,
+      deletedAt: null,
+      updatedAt: { $lte: before },
+    }).exec();
   }
 
   static listDeletedBefore(before: Date): Promise<CharacterDoc[]> {

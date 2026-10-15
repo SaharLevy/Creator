@@ -1,5 +1,6 @@
+import type { renderJobKindSchema } from "@creator/shared";
 import type { HydratedDocument, InferRawDocTypeFromSchema, InferSchemaType } from "mongoose";
-import type { renderJobSchema } from "./model.js";
+import type { renderJobSchema, sheetJobSchema, videoJobSchema } from "./model.js";
 
 export type {
   FailureCode,
@@ -8,14 +9,25 @@ export type {
   RenderJobStatusResponse,
 } from "@creator/shared";
 
-export type RenderJobDoc = HydratedDocument<InferSchemaType<typeof renderJobSchema>>;
-export type RenderJobData = Omit<InferRawDocTypeFromSchema<typeof renderJobSchema>, "_id">;
+type JobBase = Omit<InferSchemaType<typeof renderJobSchema>, "kind">;
 
-/** What a caller supplies; status, money and failure fields start as schema defaults. */
-export type NewRenderJob = Pick<
-  RenderJobData,
-  "kind" | "projectId" | "characterId" | "userId" | "provider" | "inputs"
->;
+/** A literal `kind` on each, so `job.kind === renderJobKindSchema.enum.sheet` narrows the union. */
+export type SheetJobData = JobBase &
+  InferSchemaType<typeof sheetJobSchema> & { kind: typeof renderJobKindSchema.enum.sheet };
+export type VideoJobData = JobBase &
+  InferSchemaType<typeof videoJobSchema> & { kind: typeof renderJobKindSchema.enum.render };
+
+export type SheetJobDoc = HydratedDocument<SheetJobData>;
+export type VideoJobDoc = HydratedDocument<VideoJobData>;
+export type RenderJobDoc = SheetJobDoc | VideoJobDoc;
+
+type NewJobBase = Pick<InferRawDocTypeFromSchema<typeof renderJobSchema>, "userId" | "provider">;
+
+/** What a caller supplies; `kind` comes from the model, the rest from schema defaults. */
+export type NewSheetJob = NewJobBase &
+  Omit<InferRawDocTypeFromSchema<typeof sheetJobSchema>, "_id">;
+export type NewVideoJob = NewJobBase &
+  Omit<InferRawDocTypeFromSchema<typeof videoJobSchema>, "_id">;
 
 export interface JobTotals {
   billableUnits: number | null;

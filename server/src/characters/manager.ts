@@ -5,7 +5,7 @@ import type { AssetDoc } from "../assets/types.js";
 import { sheetStorageKeys } from "../media/sheetSplit.js";
 import { Manager as RenderJobManager } from "../renderJobs/manager.js";
 import { Repo as RenderJobRepo } from "../renderJobs/repo.js";
-import type { RenderJobDoc } from "../renderJobs/types.js";
+import type { SheetJobDoc } from "../renderJobs/types.js";
 import { getStorage } from "../storage/index.js";
 import { BadRequestError, ConflictError } from "../utils/customErrors.js";
 import type { PaginationQuery } from "../utils/validators.js";
@@ -43,7 +43,7 @@ export class Manager {
   static async create(
     userId: Types.ObjectId,
     newCharacter: CreateCharacterInput
-  ): Promise<{ character: CharacterDoc; job: RenderJobDoc }> {
+  ): Promise<{ character: CharacterDoc; job: SheetJobDoc }> {
     if (newCharacter.consentVersion !== characterConsent.version) {
       throw new BadRequestError(
         "The consent text has changed; please accept it again",
@@ -75,7 +75,7 @@ export class Manager {
    * photos are checked again, because moderation can change after the
    * character was made.
    */
-  static async regenerateSheet(id: Types.ObjectId, userId: Types.ObjectId): Promise<RenderJobDoc> {
+  static async regenerateSheet(id: Types.ObjectId, userId: Types.ObjectId): Promise<SheetJobDoc> {
     const current = await Repo.findById(id, userId);
     const usable = usablePhotos(await AssetRepo.findManyOwned(current.assetIds, userId));
     const character = await Repo.claimForSheet(id, userId);

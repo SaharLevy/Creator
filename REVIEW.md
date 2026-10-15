@@ -76,6 +76,10 @@ Rules marked **[lint]** are enforced by a Biome plugin in `biome/`, so
 - **Enums, not string literals [lint].** A value from a shared enum is written
   as `characterStatusSchema.enum.pending`, including in Mongoose `default:`.
   Internal TypeScript unions inside `video/` (`state: "done"`) are exempt.
+- **Enums are used directly [lint].** Write `renderStepStatusSchema.enum.queued`
+  at the point of use. No local alias (`const StepStatus = renderStepStatusSchema.enum`)
+  and no destructured copy (`const { queued } = ...enum`): a reader should see
+  which enum a value comes from without scrolling to the top of the file.
 - **A type is defined once and used in every layer.** Repo input types live in
   the slice's `types.ts` (or in `shared/` if the API also uses them). Don't
   rebuild them inline with `Omit<...>` in each method signature.

@@ -1,8 +1,9 @@
 import { FakeProvider } from "./fake.js";
 import { FalProvider } from "./fal.js";
-import type { VideoProvider } from "./provider.js";
+import { providerNameSchema, type VideoProvider } from "./provider.js";
 
 export type * from "./provider.js";
+export { providerNameSchema } from "./provider.js";
 
 /**
  * The one instance the rest of the app talks to. `VIDEO_PROVIDER` names the
@@ -12,7 +13,9 @@ export type * from "./provider.js";
 let instance: VideoProvider | null = null;
 
 export function getProvider(): VideoProvider {
-  if (instance === null) instance = createProvider(process.env.VIDEO_PROVIDER ?? "fal-wan");
+  if (instance === null) {
+    instance = createProvider(process.env.VIDEO_PROVIDER ?? providerNameSchema.enum["fal-wan"]);
+  }
   return instance;
 }
 
@@ -22,15 +25,19 @@ export function setProvider(provider: VideoProvider | null): void {
 }
 
 function createProvider(name: string): VideoProvider {
-  switch (name) {
-    case "fal-wan": {
+  const parsed = providerNameSchema.safeParse(name);
+  if (!parsed.success) {
+    throw new Error(
+      `Unknown VIDEO_PROVIDER "${name}". Known: ${providerNameSchema.options.join(", ")}.`
+    );
+  }
+  switch (parsed.data) {
+    case providerNameSchema.enum["fal-wan"]: {
       const key = process.env.VENDOR_API_KEY;
       if (!key) throw new Error("VENDOR_API_KEY is not set");
       return new FalProvider(key);
     }
-    case "fake":
+    case providerNameSchema.enum.fake:
       return new FakeProvider();
-    default:
-      throw new Error(`Unknown VIDEO_PROVIDER "${name}". Known: fal-wan, fake.`);
   }
 }

@@ -10,6 +10,16 @@
  * and dry runs use.
  */
 
+import { z } from "zod";
+
+/**
+ * Every adapter there is. `VIDEO_PROVIDER` must be one, and a job records
+ * which one it was submitted on. A new vendor is a new entry here plus its
+ * adapter. Server-only: vendor names never go in `shared/`.
+ */
+export const providerNameSchema = z.enum(["fal-wan", "fake"]);
+export type ProviderName = z.infer<typeof providerNameSchema>;
+
 export type Resolution = "480p" | "720p" | "1080p";
 export type AspectRatio = "9:16" | "16:9" | "1:1";
 
@@ -81,7 +91,7 @@ export interface WebhookEvent {
 }
 
 export interface VideoProvider {
-  readonly name: string;
+  readonly name: ProviderName;
   submitEdit(req: EditRequest, webhookUrl: string | null): Promise<Submitted>;
   submitSheet(req: SheetRequest, webhookUrl: string | null): Promise<Submitted>;
   /**

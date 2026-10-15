@@ -129,7 +129,7 @@ describe("duplicate deliveries", () => {
       1
     );
     const job = await CharacterManager.regenerateSheet(character._id, userId);
-    expect(job.inputs.sheetGeneration).toBe(2);
+    expect(job.newGeneration).toBe(2);
     await Manager.runNextStep(job._id);
     rendersQ.length = 0;
     const [step] = await StepRepo.listByJob(job._id);
@@ -290,13 +290,12 @@ describe("reconcile", () => {
       assetIds: await makePhotos(),
       consent: { ...characterConsent, acceptedAt: new Date() },
     });
-    const job = await JobRepo.create({
-      kind: "sheet",
-      projectId: null,
+    const job = await JobRepo.createSheetJob({
       characterId: character._id,
       userId,
       provider: "fake",
-      inputs: { sourceVideoKey: null, characters: [], photoKeys: [], sheetGeneration: 1 },
+      photoKeys: ["photos/1.jpg"],
+      newGeneration: 1,
     });
     await ageJob(job._id, 6 * MINUTE, now);
 

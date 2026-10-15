@@ -198,13 +198,12 @@ describe("failOrphans", () => {
     const orphan = await makeCharacter();
     const fresh = await makeCharacter();
     const working = await makeCharacter();
-    await JobRepo.create({
-      kind: "sheet",
-      projectId: null,
+    await JobRepo.createSheetJob({
       characterId: working._id,
       userId,
       provider: "fake",
-      inputs: { sourceVideoKey: null, characters: [], photoKeys: [], sheetGeneration: 1 },
+      photoKeys: ["photos/1.jpg"],
+      newGeneration: 1,
     });
     for (const id of [orphan._id, working._id]) {
       await Character.updateOne({ _id: id }, { updatedAt: stale }, { timestamps: false });

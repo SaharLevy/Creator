@@ -1,7 +1,7 @@
 import request from "supertest";
 import { createApp } from "../../src/app.js";
 import { type FinalizeJob, setQueuesForTest } from "../../src/config/queues.js";
-import { RenderJob } from "../../src/renderJobs/model.js";
+import { VideoJob } from "../../src/renderJobs/model.js";
 import { RenderStep } from "../../src/renderSteps/model.js";
 import { FakeProvider } from "../../src/video/fake.js";
 import { setProvider } from "../../src/video/index.js";
@@ -24,12 +24,15 @@ afterAll(() => {
 });
 
 async function submittedStep(vendorRequestId: string) {
-  const job = await RenderJob.create({
-    kind: "render",
+  const job = await VideoJob.create({
     userId: "000000000000000000000001",
     provider: "fake",
     status: "processing",
-    inputs: {},
+    projectId: "000000000000000000000002",
+    sourceVideoKey: "templates/source.mp4",
+    characters: [
+      { characterId: "000000000000000000000003", sheetKeys: ["characters/x/g1/face.png"] },
+    ],
   });
   return RenderStep.create({
     jobId: job._id,

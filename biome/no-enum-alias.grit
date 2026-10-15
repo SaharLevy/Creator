@@ -1,0 +1,7 @@
+engine biome(1.0)
+language js(typescript)
+
+JsVariableDeclarator() as $decl where {
+  $decl <: r"[^=]*=\s*[\w.]+\.enum(?:\.\w+|\[[^\]]+\])?",
+  register_diagnostic(span=$decl, message="Use the enum directly (`characterStatusSchema.enum.pending`), not a local alias or destructured copy of `.enum`. (REVIEW.md: Enums)")
+}

@@ -9,9 +9,6 @@ import type {
   SubmittedFields,
 } from "./types.js";
 
-const { queued, submitting, submitted, collecting, completed, failed } =
-  renderStepStatusSchema.enum;
-
 /**
  * Every status change is a conditional update on the status it leaves, so
  * two workers holding the same step cannot both move it. A `null` from a
@@ -40,8 +37,8 @@ export class Repo {
   /** Taken before a paid vendor call. */
   static claimForSubmit(id: Types.ObjectId): Promise<RenderStepDoc | null> {
     return RenderStep.findOneAndUpdate(
-      { _id: id, status: queued },
-      { status: submitting, claimedAt: new Date() },
+      { _id: id, status: renderStepStatusSchema.enum.queued },
+      { status: renderStepStatusSchema.enum.submitting, claimedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
   }
@@ -49,24 +46,24 @@ export class Repo {
   /** An ffmpeg step has no vendor; it is handed straight to finalize. */
   static handToFinalize(id: Types.ObjectId): Promise<RenderStepDoc | null> {
     return RenderStep.findOneAndUpdate(
-      { _id: id, status: queued },
-      { status: submitted, submittedAt: new Date() },
+      { _id: id, status: renderStepStatusSchema.enum.queued },
+      { status: renderStepStatusSchema.enum.submitted, submittedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
   }
 
   static markSubmitted(id: Types.ObjectId, fields: SubmittedFields): Promise<RenderStepDoc | null> {
     return RenderStep.findOneAndUpdate(
-      { _id: id, status: submitting },
-      { ...fields, status: submitted, submittedAt: new Date() },
+      { _id: id, status: renderStepStatusSchema.enum.submitting },
+      { ...fields, status: renderStepStatusSchema.enum.submitted, submittedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
   }
 
   static claimForCollect(id: Types.ObjectId): Promise<RenderStepDoc | null> {
     return RenderStep.findOneAndUpdate(
-      { _id: id, status: submitted },
-      { status: collecting, claimedAt: new Date() },
+      { _id: id, status: renderStepStatusSchema.enum.submitted },
+      { status: renderStepStatusSchema.enum.collecting, claimedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
   }
@@ -74,16 +71,16 @@ export class Repo {
   /** The vendor is not done yet, so the step goes back to waiting. */
   static releaseCollect(id: Types.ObjectId): Promise<RenderStepDoc | null> {
     return RenderStep.findOneAndUpdate(
-      { _id: id, status: collecting },
-      { status: submitted },
+      { _id: id, status: renderStepStatusSchema.enum.collecting },
+      { status: renderStepStatusSchema.enum.submitted },
       { returnDocument: "after" }
     ).exec();
   }
 
   static markCompleted(id: Types.ObjectId, fields: CompletedFields): Promise<RenderStepDoc | null> {
     return RenderStep.findOneAndUpdate(
-      { _id: id, status: collecting },
-      { ...fields, status: completed, finishedAt: new Date() },
+      { _id: id, status: renderStepStatusSchema.enum.collecting },
+      { ...fields, status: renderStepStatusSchema.enum.completed, finishedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
   }
@@ -100,14 +97,17 @@ export class Repo {
   ): Promise<RenderStepDoc | null> {
     return RenderStep.findOneAndUpdate(
       { _id: id, status: from },
-      { status: failed, error, finishedAt: new Date() },
+      { status: renderStepStatusSchema.enum.failed, error, finishedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
   }
 
   /** Steps the reconciler polls: submitted to the vendor, no webhook yet. */
   static listSubmittedBefore(before: Date): Promise<RenderStepDoc[]> {
-    return RenderStep.find({ status: submitted, submittedAt: { $lte: before } }).exec();
+    return RenderStep.find({
+      status: renderStepStatusSchema.enum.submitted,
+      submittedAt: { $lte: before },
+    }).exec();
   }
 
   /** Claims a crashed worker left behind. */

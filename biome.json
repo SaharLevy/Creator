@@ -34,6 +34,10 @@
       "includes": ["**/server/src/**"]
     },
     {
+      "path": "./biome/no-enum-alias.grit",
+      "includes": ["**/server/src/**"]
+    },
+    {
       "path": "./biome/no-enum-literal.grit",
       "includes": [
         "**/server/src/**",

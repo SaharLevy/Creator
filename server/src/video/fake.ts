@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type {
-  EditRequest,
-  JobRef,
-  JobStatus,
-  SheetRequest,
-  Submitted,
-  VideoProvider,
-  WebhookEvent,
+import {
+  type EditRequest,
+  type JobRef,
+  type JobStatus,
+  providerNameSchema,
+  type SheetRequest,
+  type Submitted,
+  type VideoProvider,
+  type WebhookEvent,
 } from "./provider.js";
 
 /**
@@ -19,7 +20,7 @@ import type {
  * so a route test can post one by hand.
  */
 export class FakeProvider implements VideoProvider {
-  readonly name = "fake";
+  readonly name = providerNameSchema.enum.fake;
 
   readonly submitted: Array<{
     kind: "edit" | "sheet";

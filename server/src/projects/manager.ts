@@ -5,7 +5,7 @@ import { Repo as CharacterRepo } from "../characters/repo.js";
 import type { CharacterDoc } from "../characters/types.js";
 import { Manager as RenderJobManager } from "../renderJobs/manager.js";
 import { Repo as RenderJobRepo } from "../renderJobs/repo.js";
-import type { RenderJobDoc } from "../renderJobs/types.js";
+import type { VideoJobDoc } from "../renderJobs/types.js";
 import { Repo as TemplateRepo } from "../templates/repo.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../utils/customErrors.js";
 import type { PaginationQuery } from "../utils/validators.js";
@@ -69,7 +69,7 @@ export class Manager {
    * The paid button. One job in flight per project, enforced by the claim:
    * a second click finds the project already `rendering`.
    */
-  static async requestRender(id: Types.ObjectId, userId: Types.ObjectId): Promise<RenderJobDoc> {
+  static async requestRender(id: Types.ObjectId, userId: Types.ObjectId): Promise<VideoJobDoc> {
     const project = await Repo.findById(id, userId);
     const characters = await CharacterRepo.findManyOwned(project.characterIds, userId);
     const notReady = characters.find(
@@ -85,7 +85,7 @@ export class Manager {
     const ordered = claimed.characterIds.map(
       (characterId) => characters.find((c) => c._id.equals(characterId)) as CharacterDoc
     );
-    return RenderJobManager.createRenderJob(claimed, ordered);
+    return RenderJobManager.createVideoJob(claimed, ordered);
   }
 
   /**
@@ -97,7 +97,7 @@ export class Manager {
     const stale = await Repo.listRenderingBefore(new Date(now.getTime() - ORPHAN_AFTER_MS));
     let failed = 0;
     for (const project of stale) {
-      if (await RenderJobRepo.hasActiveRenderJob(project._id)) continue;
+      if (await RenderJobRepo.hasActiveVideoJob(project._id)) continue;
       if ((await Repo.failOrphan(project._id)) !== null) failed += 1;
     }
     return failed;

@@ -134,7 +134,7 @@ Without it, a user picks the same twelve files from a grid every time they make 
 | assetIds[] | References to the usable photos | Referenced, not embedded — one photo can belong to a character and still be used loose elsewhere. Only photos that passed checks are kept, so the length is the usable count: minimum three *after* quality checks, not three uploaded. Three blurry photos produce a blurry render and a refund request. |
 | sheetKeys[] _[money]_ | Storage keys of the four panels, in order: face, front, side, back | What actually gets sent to the video vendor, as Image 1–4 in this order. Generated once from the photos, then reused for every render this character appears in. Order is load-bearing: the edit prompt says "Image 1 is the face, Image 2–4 are the same man from the front, the left side and the back". |
 | status _[index]_ | `pending \| ready \| rejected \| failed` | Sheet generation is a paid, slow, asynchronous call like any other. A character isn't usable until it lands. `rejected` is the image model refusing the source photos, which is a different conversation with the user than `failed`. |
-| generation | 1, 2, 3… | A version counter. A new sheet goes under a new folder (`characters/<id>/g2/`) and bumps this; it never overwrites. A re-render always uses the *current* sheet — characters exist so people can update them (decided 2026-09-25). Each render job records the generation it sent, so an old job stays explainable. Old sheet files are kept while the character exists. |
+| generation | 1, 2, 3… | A version counter. A new sheet goes under a new folder (`characters/<id>/g2/`) and bumps this; it never overwrites. A re-render always uses the *current* sheet — characters exist so people can update them (decided 2026-09-25). Each render job records the sheet files it sent (their keys name the generation), so an old job stays explainable. Old sheet files are kept while the character exists. |
 | consent _[trap]_ | `{ version, wording, acceptedAt }` | Captured at character creation, before any upload is accepted. Store the exact wording shown, not a boolean — a boolean tells you nothing about what they agreed to when someone disputes it eighteen months later. The text lives in one place (`characterConsent` in shared): the client shows it and sends back only the version; the server rejects an old version and stores its own copy of the wording, never the client's (decided 2026-09-30). This is also the closest thing you have to the vendors' "authorized real-person asset" paperwork. |
 | deletedAt | Date or null | Soft delete. Projects point at characters, and a hard delete would orphan them mid-render. Thirty days later a sweep deletes every sheet generation from storage and then the document; the source photos stay in the user's library (decided 2026-09-30). |
 
@@ -189,21 +189,38 @@ One user's video. This is the thing they own and the thing the projects page lis
 
 One attempt at producing the video. A project is the order; a job is one trip to the kitchen. Most orders take one trip, some take three.
 
+One collection, two shapes. `kind` is a Mongoose **discriminator key**: the base schema holds the fields every job has, and the `SheetJob` and `VideoJob` models each add only their own, all required, and every list non-empty. A sheet job never carries an empty `projectId`, and `job.kind === "sheet"` narrows the TypeScript type, so the manager needs no null checks for fields of the other kind. Reads that can return either kind go through the base `RenderJob` model; creates and kind-specific queries go through the kind's model, which sets `kind`, filters on it, and keeps the kind's fields (the base model would drop them in strict mode). All indexes sit on the base schema.
+
+**Every job**
+
 | Field | What it holds | Why it's there |
 |---|---|---|
-| projectId _[index]_ | What it's rendering | Set on `render` jobs. Job history per project, and how the worker knows what to build. |
-| characterId _[index]_ | Whose sheet it's making | Set on `sheet` jobs. A job has one or the other, never both. |
+| kind | `sheet \| render` | The discriminator key. Two different paid operations with different costs, different vendors and different failure handling. One collection, one worker, one status machine — but the handler branches on this. A free text redraw is also a `render` job, with a single ffmpeg step. |
 | userId _[index]_ | Who pays | Rate limiting and "how much has this person spent" both need it directly on the job. |
-| kind | `sheet \| render` | Two different paid operations with different costs, different vendors and different failure handling. One collection, one worker, one status machine — but the handler branches on this. A free text redraw is also a `render` job, with a single ffmpeg step. |
-| provider | `'fal-wan'` for now | Which adapter submitted it. A job is only ever asked about on that adapter: after a vendor switch, one still in flight fails as `vendor_failed` with "submitted on X, current provider is Y" rather than being polled against an API that never saw it. Let renders finish before switching. |
+| provider | `providerNameSchema`: `fal-wan \| fake` | Which adapter submitted it. An enum in `server/src/video/provider.ts`, server-only; a new vendor is a new entry plus its adapter. A job is only ever asked about on that adapter: after a vendor switch, one still in flight fails as `vendor_failed` with "submitted on X, current provider is Y" rather than being polled against an API that never saw it. Let renders finish before switching. |
 | status | `queued \| processing \| completed \| failed \| nsfw \| canceled` | Mirrors the vendor's own terminal states instead of inventing your own, so handling a webhook is a direct mapping with no translation layer. |
 | creditsHeld _[money]_ | Credits reserved for this job | Reserved at submit, captured on success, released on failure. Recorded here so a refund knows exactly what to give back — don't recompute from the template, its price may have changed since. |
 | estimatedCostUsd / billableUnits | Sums of the steps' | Written when the job completes. The estimate is what the vendor quoted at submit; the units are what it billed. Together they tell you your real margin per template. |
 | failureCode | Enum, see below | An enum rather than free text so you can query it. "How many nsfw blocks this week" is one line with an enum and impossible with prose. |
 | failureDetail | Raw vendor message | For you, not the user. Whatever the vendor actually said, kept verbatim for debugging. |
-| inputs | `sourceVideoKey`, `characters[]`, `photoKeys[]`, `sheetGeneration` | What was actually sent, frozen: the source clip, each character's id, sheet generation and panel keys, or the photos for a sheet. A re-render is a new job with the current sheet; this is how an old one stays explainable. On a sheet job, `sheetGeneration` is the generation the result will become, fixed at creation so collecting the same result twice can't bump it twice. |
 | startedAt | Timestamp | When the first step went to the vendor. Stuck work is found through `renderSteps.submittedAt`, where the vendor request actually lives. |
 | finishedAt | Timestamp | Render duration, which is what you'll quote users and what tells you when the vendor is slowing down. |
+
+**`SheetJob`** (`kind: sheet`)
+
+| Field | What it holds | Why it's there |
+|---|---|---|
+| characterId _[index]_ | Whose sheet it's making | Where the result lands, and how the orphan sweep finds a live sheet job for a pending character. |
+| photoKeys[] | The source photos sent | Frozen at creation: moderation can change later, and this records what the vendor actually saw. |
+| newGeneration | The sheet version this job creates | Fixed at creation, not when the result arrives, so collecting the same result twice writes the same generation instead of bumping it again. |
+
+**`VideoJob`** (`kind: render`)
+
+| Field | What it holds | Why it's there |
+|---|---|---|
+| projectId _[index]_ | What it's rendering | Job history per project, and how the worker knows what to build. |
+| sourceVideoKey | The template clip sent as `Video 1` | Frozen, so an old render stays explainable after the template moves on. |
+| characters[] | `{ characterId, sheetKeys[] }` per character | The exact panel files sent. A re-render is a new job with the current sheet; `sheetKeys` already names the generation used, so no separate generation is stored. `characterId` isn't read by the pipeline; it answers "whose face is in this render" for support and deletion requests without parsing storage paths. |
 
 **Failure codes**
 
