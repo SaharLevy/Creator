@@ -15,7 +15,7 @@ export type OverlayPosition = z.infer<typeof overlayPositionSchema>;
  * placed on lines by the template's `lineFields`, so the text lives in one
  * place.
  *
- * `fadeInAt` becomes an FFmpeg `enable='gte(t,N)'` clause so the text appears
+ * `showAt` becomes an FFmpeg `enable='gte(t,N)'` clause so the text appears
  * once the camera has settled. It is set per template, against footage whose
  * authored length is known.
  */
@@ -23,7 +23,7 @@ export const overlayConfigSchema = z.object({
   font: z.string().min(1),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   position: overlayPositionSchema,
-  fadeInAt: z.number().nonnegative(),
+  showAt: z.number().nonnegative(),
 });
 export type OverlayConfig = z.infer<typeof overlayConfigSchema>;
 

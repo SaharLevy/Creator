@@ -1,4 +1,4 @@
-import { assetKindSchema, moderationStatusSchema } from "@creator/shared";
+import { moderationStatusSchema } from "@creator/shared";
 import { model, Schema } from "mongoose";
 
 /**
@@ -12,7 +12,6 @@ const assetSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     storageKey: { type: String, required: true },
-    kind: { type: String, enum: assetKindSchema.options, required: true },
     qualityPassed: { type: Boolean, default: null },
     moderation: {
       type: String,

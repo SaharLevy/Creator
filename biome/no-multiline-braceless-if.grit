@@ -1,0 +1,16 @@
+engine biome(1.0)
+language js(typescript)
+
+or {
+  JsIfStatement(consequent=$body) as $if where {
+    not $body <: JsBlockStatement(),
+    $if <: r"[^\n]*\n[\s\S]*",
+    register_diagnostic(span=$if, message="Leave out the braces only when the whole `if` fits on one line; one that wraps keeps its braces. (REVIEW.md: Style)")
+  },
+  JsElseClause(alternate=$alt) as $else where {
+    not $alt <: JsBlockStatement(),
+    not $alt <: JsIfStatement(),
+    $else <: r"[^\n]*\n[\s\S]*",
+    register_diagnostic(span=$else, message="A brace-less `else` that wraps needs braces. (REVIEW.md: Style)")
+  }
+}

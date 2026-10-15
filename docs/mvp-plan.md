@@ -80,9 +80,9 @@ Five moving parts. The only piece that isn't obvious is Redis, and it's required
 The editable layer is the project's words plus one style document:
 
 fieldValues: { name: "Noam", date: "Christmas 2026" }
-overlayConfig: { font: "playfair", color: "#F5E6C8", position: "lower-third", fadeInAt: 4.2 }
+overlayConfig: { font: "playfair", color: "#F5E6C8", position: "lower-third", showAt: 4.2 }
 
-The template's `lineFields: ["name", "date"]` says which words go on which line, so the text exists in one place. The worker builds the FFmpeg filter from these — never hand-written. `fadeInAt` becomes `enable='gte(t,4.2)'`: draw only from 4.2 seconds on, once the camera has settled. Set per template, since you know your own footage.
+The template's `lineFields: ["name", "date"]` says which words go on which line, so the text exists in one place. The worker builds the FFmpeg filter from these — never hand-written. `showAt` becomes `enable='gte(t,4.2)'`: draw only from 4.2 seconds on, once the camera has settled. Set per template, since you know your own footage.
 
 Re-export is: load project, build filter, run FFmpeg, upload. Whereas changing a diegetic field means a whole new master — same form, different price.
 

@@ -105,7 +105,30 @@ Rules marked **[lint]** are enforced by a Biome plugin in `biome/`, so
   product only asks pass/fail, don't store a raw score and re-derive pass/fail
   everywhere.
 
-## 6. PRs
+## 6. Errors
+
+- **Errors are thrown by code alone.** `new NotFoundError(errorCodeSchema.enum.character_not_found)`.
+  The code is a value of `errorCodeSchema` in `shared/` (the client switches on
+  it); the message lives once in `server/src/utils/errorMessages.ts`. No message
+  strings at the throw site, and no `const notFound = () => new ...` helpers.
+- **What's specific to one occurrence goes in `details`**, never in the
+  message: `new BadRequestError(errorCodeSchema.enum.field_required, [`${field.key}: required`])`.
+- A new code is a new enum value plus its message. Never rename a shipped code.
+
+## 7. Style
+
+- **An `if` that fits on one line has no braces** (`if (!claimed) throw ...;`).
+  One that doesn't fit keeps its braces: a brace-less `if` spanning lines
+  is how a second statement ends up outside the condition [lint: the
+  wrapping half]. With an `else`, "fits on one line" means the whole
+  `if … else …`; a brace-less `else` that wraps is flagged too.
+- **A `Doc | null` from a repo is checked by truthiness**: `if (!character)`,
+  `if (await Repo.failOrphan(id))`. Explicit `=== null` stays only where a
+  falsy value is valid (`0`, `""`): numbers, strings, `seed`, `units`.
+- **`details` lines read `"key: message"`**, the same shape `validation_failed`
+  uses, so the client finds the field the same way for every code.
+
+## 8. PRs
 
 - One slice or one concern per PR, under ~500 changed lines.
 - Throwaway scripts (`server/scripts/`) aren't reviewed. Say so in the PR

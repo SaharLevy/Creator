@@ -1,4 +1,5 @@
 import {
+  errorCodeSchema,
   type FailureCode,
   failureCodeSchema,
   type ProjectStatus,
@@ -10,17 +11,19 @@ import type { PaginationQuery } from "../utils/validators.js";
 import { Project } from "./model.js";
 import type { NewProject, OverlayConfig, ProjectDoc, ProjectOutputs } from "./types.js";
 
-const notFound = () => new NotFoundError("Project not found", "project_not_found");
-
 export class Repo {
   /** Scoped to the owner; "not yours" and "doesn't exist" are the same answer. */
   static findById(id: Types.ObjectId, userId: Types.ObjectId): Promise<ProjectDoc> {
-    return Project.findOne({ _id: id, userId }).orFail(notFound).exec();
+    return Project.findOne({ _id: id, userId })
+      .orFail(() => new NotFoundError(errorCodeSchema.enum.project_not_found))
+      .exec();
   }
 
   /** Worker-side, by the id a job carries. No user to scope by: the job was scoped when made. */
   static findForJob(projectId: Types.ObjectId): Promise<ProjectDoc> {
-    return Project.findById(projectId).orFail(notFound).exec();
+    return Project.findById(projectId)
+      .orFail(() => new NotFoundError(errorCodeSchema.enum.project_not_found))
+      .exec();
   }
 
   /** `null` is normal: share links get guessed and mistyped. */

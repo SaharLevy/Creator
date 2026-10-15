@@ -42,13 +42,46 @@ export type Occasion = z.infer<typeof occasionSchema>;
 export const storageKeySchema = z.string().min(1);
 
 /**
+ * Every error the server raises on purpose. The client switches on these,
+ * so a code is never renamed once shipped; its human message lives on the
+ * server (`utils/errorMessages.ts`) and can change freely. `internal` is the
+ * generic 500 that hides anything unexpected. `render_job_not_found` and
+ * `render_step_not_found` only reach the worker's logs; `forbidden`,
+ * `rate_limited` and the like are for routes still being built.
+ */
+export const errorCodeSchema = z.enum([
+  "internal",
+  "validation_failed",
+  "unauthorized",
+  "forbidden",
+  "rate_limited",
+  "insufficient_credits",
+  "bad_signature",
+  "asset_not_found",
+  "character_not_found",
+  "project_not_found",
+  "template_not_found",
+  "render_job_not_found",
+  "render_step_not_found",
+  "consent_outdated",
+  "not_enough_photos",
+  "sheet_in_progress",
+  "field_required",
+  "field_too_long",
+  "character_not_ready",
+  "render_in_progress",
+]);
+export type ErrorCode = z.infer<typeof errorCodeSchema>;
+
+/**
  * What every non-2xx response looks like. `code` is the stable string the
  * client switches on (`insufficient_credits`); `message` is for humans and
- * may change. `details` is one line per failed field on a 400.
+ * may change. `details` says which field or value the error is about, one
+ * line each.
  */
 export const errorResponseSchema = z.object({
   message: z.string(),
-  code: z.string(),
+  code: errorCodeSchema,
   details: z.array(z.string()).optional(),
 });
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;

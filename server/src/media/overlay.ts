@@ -26,7 +26,7 @@ export interface OverlaySpec {
   font: string;
   color: string;
   position: "upper-third" | "centre" | "lower-third";
-  fadeInAt: number;
+  showAt: number;
 }
 
 export interface ExportSpec {
@@ -44,19 +44,20 @@ export interface ExportSpec {
  * contain any of them (or Hebrew). Each line goes to a UTF-8 file and the
  * filter says `textfile=`, with `expansion=none` so nothing inside is
  * interpreted. Two lines stacked at the chosen third of the frame, shown
- * from `fadeInAt` via `enable='gte(t,N)'`. Sizes are fractions of frame
+ * from `showAt` via `enable='gte(t,N)'`. Sizes are fractions of frame
  * height so one config lands the same on 720p and 1080p.
  */
 export function drawtextFilter(overlay: OverlaySpec, textFiles: [string, string]): string {
   const file = FONTS[overlay.font];
   if (file === undefined) throw new Error(`Unknown overlay font "${overlay.font}".`);
-  if (!/^#[0-9a-fA-F]{6}$/.test(overlay.color))
+  if (!/^#[0-9a-fA-F]{6}$/.test(overlay.color)) {
     throw new Error(`Bad overlay colour "${overlay.color}".`);
+  }
   const fontfile = filterPath(resolve(FONT_DIR, file));
   const y1 = { "upper-third": "h*0.20", centre: "h*0.47", "lower-third": "h*0.76" }[
     overlay.position
   ];
-  const common = `fontfile='${fontfile}':expansion=none:fontcolor=${overlay.color}:borderw=2:bordercolor=black@0.5:x=(w-text_w)/2:enable='gte(t,${overlay.fadeInAt})'`;
+  const common = `fontfile='${fontfile}':expansion=none:fontcolor=${overlay.color}:borderw=2:bordercolor=black@0.5:x=(w-text_w)/2:enable='gte(t,${overlay.showAt})'`;
   const line1 = `drawtext=textfile='${filterPath(textFiles[0])}':fontsize=h*0.055:y=${y1}:${common}`;
   const line2 = `drawtext=textfile='${filterPath(textFiles[1])}':fontsize=h*0.035:y=${y1}+h*0.07:${common}`;
   return `${line1},${line2}`;

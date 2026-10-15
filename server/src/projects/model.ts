@@ -11,7 +11,7 @@ import { pipelineStepSchema } from "../templates/model.js";
 /**
  * How the free layer looks. Change anything here and FFmpeg redraws over
  * the stored master — no AI, no charge. The words are not stored here: they
- * are `fieldValues`, placed by the template's `lineFields`. `fadeInAt`
+ * are `fieldValues`, placed by the template's `lineFields`. `showAt`
  * becomes `enable='gte(t,N)'`.
  */
 const overlayConfigSchema = new Schema(
@@ -19,7 +19,7 @@ const overlayConfigSchema = new Schema(
     font: { type: String, required: true },
     color: { type: String, required: true },
     position: { type: String, enum: overlayPositionSchema.options, required: true },
-    fadeInAt: { type: Number, required: true },
+    showAt: { type: Number, required: true },
   },
   { _id: false }
 );

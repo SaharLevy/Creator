@@ -1,4 +1,4 @@
-import { characterStatusSchema } from "@creator/shared";
+import { characterStatusSchema, errorCodeSchema } from "@creator/shared";
 import type { Types } from "mongoose";
 import { NotFoundError } from "../utils/customErrors.js";
 import { uniqueIds } from "../utils/ids.js";
@@ -6,12 +6,12 @@ import type { PaginationQuery } from "../utils/validators.js";
 import { Character } from "./model.js";
 import type { CharacterDoc, CharacterStatus, NewCharacter } from "./types.js";
 
-const notFound = () => new NotFoundError("Character not found", "character_not_found");
-
 export class Repo {
   /** Scoped to the owner; "not yours" and "doesn't exist" are the same answer. */
   static findById(id: Types.ObjectId, userId: Types.ObjectId): Promise<CharacterDoc> {
-    return Character.findOne({ _id: id, userId, deletedAt: null }).orFail(notFound).exec();
+    return Character.findOne({ _id: id, userId, deletedAt: null })
+      .orFail(() => new NotFoundError(errorCodeSchema.enum.character_not_found))
+      .exec();
   }
 
   /** All of them or an error. Duplicates are dropped before counting. */
@@ -25,7 +25,9 @@ export class Repo {
       userId,
       deletedAt: null,
     }).exec();
-    if (characters.length !== unique.length) throw notFound();
+    if (characters.length !== unique.length) {
+      throw new NotFoundError(errorCodeSchema.enum.character_not_found);
+    }
     return characters;
   }
 
@@ -84,7 +86,7 @@ export class Repo {
       { deletedAt: new Date() },
       { returnDocument: "after" }
     )
-      .orFail(notFound)
+      .orFail(() => new NotFoundError(errorCodeSchema.enum.character_not_found))
       .exec();
   }
 

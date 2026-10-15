@@ -44,7 +44,7 @@ const overlay = {
   font: "playfair",
   color: "#F5E6C8",
   position: "lower-third" as const,
-  fadeInAt: 1,
+  showAt: 1,
 };
 
 describe("overlay", () => {
@@ -53,7 +53,7 @@ describe("overlay", () => {
     expect(fontFileExists("comic")).toBe(false);
   });
 
-  it("keeps the user's text out of the filter grammar and gates on fadeInAt", () => {
+  it("keeps the user's text out of the filter grammar and gates on showAt", () => {
     const filter = drawtextFilter(overlay, [String.raw`C:\tmp\l1.txt`, "/tmp/l2.txt"]);
     expect(filter).not.toContain("Noam");
     expect(filter).toContain(String.raw`textfile='C\:/tmp/l1.txt'`);

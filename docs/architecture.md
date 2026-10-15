@@ -83,7 +83,7 @@ Your actual product. Everything else is machinery for running these.
 | pipeline[] | The steps to run | Usually two: edit the video, then draw the text. Kept as an array rather than fixed fields so that if faces and headline text turn out to need separate passes, that's a data change and the worker never moves. Each step's input is the previous step's output; the first step's is the source clip. |
 | .type | `edit \| ffmpeg` | Which handler runs it. `ffmpeg` steps cost nothing and go to a different queue. |
 | .promptTemplate _[trap]_ | The edit instruction — `studio/ideas/<slug>/edit.txt` at authoring time | Where most of your quality lives. Treat writing these as real work, not a detail. Two hard rules: it must be phrased as an *edit of* `Video 1` — Wan has no edit endpoint, and that phrasing is the only thing that puts `reference-to-video` in editing mode; and references are positional (`Image 1`, `Video 1`, no `@`), so it is written with placeholders (`{{face:0}}`, `{{field:name}}`) and rendered at run time from the resolved reference order, never from a fixed string. |
-| .overlayDefaults | `lineFields`, font, colour, position, fadeInAt | On `ffmpeg` steps. `lineFields` names the field keys drawn on the two lines, top first — the words always come from `fieldValues`, so they exist in one place. The style is the starting point until the user picks their own. |
+| .overlayDefaults | `lineFields`, font, colour, position, showAt | On `ffmpeg` steps. `lineFields` names the field keys drawn on the two lines, top first — the words always come from `fieldValues`, so they exist in one place. The style is the starting point until the user picks their own. |
 
 **What the source file has to be**
 
@@ -111,7 +111,6 @@ The photos they upload. Separate from projects because the same photo gets reuse
 |---|---|---|
 | userId _[index]_ | Owner | Every query is "this user's photos". Index it. |
 | storageKey | `uploads/abc/photo3.jpg` | A path, not a full link. Links change if you switch to a CDN or a different bucket; the path never does. Build the link when you need it. |
-| kind | `face \| fullBody \| object \| scene` | An enum so adding a kind later is one line. Only add values a template actually uses — an unused enum value is a label nothing acts on. |
 | qualityPassed | Boolean or null | The quality check's verdict: usable or not. `null` until the check runs. Only the verdict is stored — the thresholds are ours and live in code, and nothing in the product reads the raw scores (decided 2026-09-30). |
 | moderation _[trap]_ | `pending \| ok \| blocked` | Your product puts a person's face into a video. That's lovely for a family and it's also exactly the tool for putting someone into a video they never agreed to. One API call at upload. Easy to postpone, expensive to retrofit after an incident. |
 
@@ -177,11 +176,11 @@ One user's video. This is the thing they own and the thing the projects page lis
 | pipelineSnapshot[] _[trap]_ | A copy of the recipe | Duplicated data, on purpose. In March they render and share a link with 200 guests. In June you improve the template. In July they hit re-render — without the snapshot they'd get a different video, and you couldn't reproduce the original if they complained. Same reason an invoice stores the price paid instead of pointing at today's price. |
 | characterIds[] | Who's in it | An array from day one, with one id in it for MVP. Order matters — the prompt refers to `{{face:0}}` and `{{face:1}}` — and a two-person template later is a data change, not a schema change. |
 | fieldValues | `{ name: "Noam" }` | What they typed. Keys match `fieldSchema[].key`. A loose object rather than fixed columns, because every template asks for different things. The only copy of the words — the overlay reads them from here too. |
-| overlayConfig | Font, colour, position, fadeInAt | How the free layer looks. Change anything here and FFmpeg redraws over the existing master — no AI, no charge, about two seconds. Null until the first render fills it from the template's defaults. No text: the words are `fieldValues`, placed by the template's `lineFields`. |
+| overlayConfig | Font, colour, position, showAt | How the free layer looks. Change anything here and FFmpeg redraws over the existing master — no AI, no charge, about two seconds. Null until the first render fills it from the template's defaults. No text: the words are `fieldValues`, placed by the template's `lineFields`. |
 | masterKey | Storage key | The model's raw output, no text on it. Never modified. Every export is built from this. |
 | exportKey | Storage key | Master plus text. Overwritten each time they edit the overlay. This is what they think the video is. |
 | posterKey | Storage key | One frame of the export. The share page needs a thumbnail before the video loads, and WhatsApp needs an image for its link card. |
-| shareSlug _[index]_ | `noam-3fa9c1d2e4b7` | The public link. Random suffix — six bytes — for two reasons: two people called Noam will collide, and without it anyone could guess strangers' URLs by typing common names. Lives on the project, not the job, so re-rendering doesn't break a link already sent to 200 people. |
+| shareSlug _[index]_ | `noam-3fa9c1d2e4b70a6c` | The public link. Random suffix — eight bytes (64 bits) — for two reasons: two people called Noam will collide, and without it anyone could guess strangers' URLs by typing common names. Lives on the project, not the job, so re-rendering doesn't break a link already sent to 200 people. The name stays in the URL on purpose: it is drawn on the video the link opens. A collision retries with a new suffix instead of failing. |
 | status | `draft \| rendering \| complete \| failed` | What the projects page shows. Copied from the latest job so listing twenty projects is one query instead of twenty-one. |
 | failureCode | Enum or null | Why the last job failed, same codes as the job. Written together with `status`, so it clears on the next change. |
 
@@ -281,7 +280,7 @@ Append-only. Never update a row, never delete one.
 | userId _[index]_ | Whose credits | Compound with `createdAt` for a chronological history. |
 | delta _[money]_ | `+100`, `−20` | A change, not a total. The balance is the sum of every delta. Storing changes means you can always reconstruct how someone got where they are — "why do I have 3 credits" is answerable by reading rows. |
 | reason | `purchase \| render \| refund \| grant` | Every row explains itself. When someone disputes a charge you have a story, not a number. |
-| jobId | Reference or null | Ties a deduction to the render that caused it. Null on purchase rows. |
+| jobId _[trap]_ | Reference or null | Ties a deduction to the render that caused it. Null on purchase rows. Unique together with `reason` (partial, only where `jobId` is set): a job has one `render` row and at most one `refund` row, so finalize and the reconciler both refunding the same job fails the second insert instead of paying twice. The refund code (not built yet) will treat that duplicate-key error as "already refunded". A plain `jobId` index sits beside it for reads, because Mongo only uses a partial index when the query repeats its filter. |
 | stripePaymentId _[trap]_ | Stripe's id | Also your duplicate guard. Stripe delivers the same webhook more than once; a unique index here makes the second insert fail instead of double-crediting. Sparse, and **no default**: a sparse index skips a missing field but indexes a stored null, so a `default: null` would make every non-Stripe row collide with the first. |
 
 **How to deduct safely**
@@ -573,7 +572,7 @@ Revisit if · the preview gate comes back
 
 **Per-project asset roles**
 
-`kind` lives on the asset, so the same photo can't be a face reference in one template and full-body in another without re-uploading. The fix is moving `kind` onto the project's reference: `{ assetId, role }` instead of a bare id.
+Assets carry no `kind` (removed 2026-10-15: nothing read it). If a template ever needs to know how a photo is used, the role belongs on the project's reference — `{ assetId, role }` instead of a bare id — not on the asset, so the same photo can be a face in one template and full-body in another.
 
 Revisit if · a real template needs the same photo used two ways
 

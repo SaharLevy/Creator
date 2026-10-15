@@ -1,3 +1,4 @@
+import { errorCodeSchema } from "@creator/shared";
 import type { Types } from "mongoose";
 import { NotFoundError } from "../utils/customErrors.js";
 import { RenderStep, renderStepStatusSchema } from "./model.js";
@@ -21,7 +22,7 @@ export class Repo {
 
   static findById(id: Types.ObjectId): Promise<RenderStepDoc> {
     return RenderStep.findById(id)
-      .orFail(() => new NotFoundError("Render step not found", "render_step_not_found"))
+      .orFail(() => new NotFoundError(errorCodeSchema.enum.render_step_not_found))
       .exec();
   }
 

@@ -49,16 +49,18 @@ export function buildEditPrompt(
   const prompt = promptTemplate.replace(PLACEHOLDER, (whole, kind: string, arg: string) => {
     if (kind === "field") {
       const value = fieldValues[arg];
-      if (value === undefined)
+      if (value === undefined) {
         throw new Error(`Prompt needs field "${arg}" but the project has no value for it.`);
+      }
       return value;
     }
     if ((SHEET_PANELS as readonly string[]).includes(kind)) {
       const n = imageNumber.get(`${kind as SheetPanel}:${arg}`);
-      if (n === undefined)
+      if (n === undefined) {
         throw new Error(
           `Prompt refers to character ${arg} (${kind}) but the project has no such character.`
         );
+      }
       return `Image ${n}`;
     }
     throw new Error(`Unknown prompt placeholder ${whole}.`);

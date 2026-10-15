@@ -93,7 +93,14 @@ export interface ReconcileResult {
 }
 
 export class Manager {
-  /** Called after `ProjectRepo.claimForRender`, which already moved the project to `rendering`. */
+  /**
+   * Called after `ProjectRepo.claimForRender`, which already moved the
+   * project to `rendering`. Three writes with no transaction: job, steps,
+   * queue entry. If the job write fails, the project is left `rendering`
+   * with no job, and `ProjectManager.failOrphans` frees it. If the steps
+   * write fails, `reconcile` fails the stepless job as `stalled`. A lost
+   * queue entry is re-enqueued by `reconcile`.
+   */
   static async createVideoJob(
     project: ProjectDoc,
     characters: CharacterDoc[]
@@ -119,7 +126,9 @@ export class Manager {
   /**
    * The character is already `pending`: a new one by schema default, a
    * regenerated one by `CharacterRepo.claimForSheet`. The generation this
-   * sheet will become is fixed here, on the job.
+   * sheet will become is fixed here, on the job. Same recovery as
+   * `createVideoJob`: no job means `CharacterManager.failOrphans` fails the
+   * pending character, no steps means `reconcile` fails the job.
    */
   static async createSheetJob(character: CharacterDoc, photoKeys: string[]): Promise<SheetJobDoc> {
     const newGeneration =
@@ -157,26 +166,23 @@ export class Manager {
     if (step.status !== renderStepStatusSchema.enum.queued) return;
 
     if (step.type === renderStepTypeSchema.enum.ffmpeg) {
-      if ((await StepRepo.handToFinalize(step._id)) !== null) {
+      if (await StepRepo.handToFinalize(step._id)) {
         await enqueueFinalize({ stepId: step._id.toString() });
       }
       return;
     }
 
-    if ((await StepRepo.claimForSubmit(step._id)) === null) return;
+    if (!(await StepRepo.claimForSubmit(step._id))) return;
     try {
       await Manager.submit(job, step);
       await Repo.markProcessing(job._id);
     } catch (err) {
-      if (
-        (await StepRepo.markFailed(
-          step._id,
-          renderStepStatusSchema.enum.submitting,
-          messageOf(err)
-        )) !== null
-      ) {
-        await Manager.failJob(job, failureCodeSchema.enum.vendor_failed, messageOf(err));
-      }
+      const failed = await StepRepo.markFailed(
+        step._id,
+        renderStepStatusSchema.enum.submitting,
+        messageOf(err)
+      );
+      if (failed) await Manager.failJob(job, failureCodeSchema.enum.vendor_failed, messageOf(err));
     }
   }
 
@@ -185,7 +191,7 @@ export class Manager {
     const step = await StepRepo.findById(stepId);
     const job = await Repo.findById(step.jobId);
     if (!isActive(job)) return;
-    if ((await StepRepo.claimForCollect(step._id)) === null) return;
+    if (!(await StepRepo.claimForCollect(step._id))) return;
 
     const scratch = await mkdtemp(join(tmpdir(), `creator-${job._id}-`));
     try {
@@ -198,13 +204,12 @@ export class Manager {
         await Manager.collectVendor(job, step, scratch);
       }
     } catch (err) {
-      if (
-        (await StepRepo.markFailed(
-          step._id,
-          renderStepStatusSchema.enum.collecting,
-          messageOf(err)
-        )) !== null
-      ) {
+      const failed = await StepRepo.markFailed(
+        step._id,
+        renderStepStatusSchema.enum.collecting,
+        messageOf(err)
+      );
+      if (failed) {
         await Manager.failJob(
           job,
           step.type === renderStepTypeSchema.enum.ffmpeg
@@ -226,7 +231,7 @@ export class Manager {
    */
   static async onWebhook(event: WebhookEvent): Promise<"enqueued" | "ignored" | "unknown"> {
     const step = await StepRepo.findByVendorRequestId(event.providerJobId);
-    if (step === null) return "unknown";
+    if (!step) return "unknown";
     if (step.status !== renderStepStatusSchema.enum.submitted) return "ignored";
     await enqueueFinalize({ stepId: step._id.toString() });
     return "enqueued";
@@ -279,7 +284,7 @@ export class Manager {
         renderStepStatusSchema.enum.submitting,
         "interrupted mid-submit"
       );
-      if (failed === null) continue;
+      if (!failed) continue;
       await Manager.failJob(
         await Repo.findById(step.jobId),
         failureCodeSchema.enum.stalled,
@@ -293,7 +298,7 @@ export class Manager {
       ago(COLLECT_CLAIM_TIMEOUT_MS)
     );
     for (const step of abandonedCollects) {
-      if ((await StepRepo.releaseCollect(step._id)) !== null) result.released += 1;
+      if (await StepRepo.releaseCollect(step._id)) result.released += 1;
     }
 
     for (const job of await Repo.listActiveBefore(ago(REQUEUE_AFTER_MS))) {
@@ -338,15 +343,12 @@ export class Manager {
     if (state === "done" || state === "failed") return "poll";
     const limit = state === "running" ? VENDOR_TIMEOUT_MS : VENDOR_QUEUE_TIMEOUT_MS;
     if (age <= limit) return "wait";
-    if (
-      (await StepRepo.markFailed(
-        step._id,
-        renderStepStatusSchema.enum.submitted,
-        "vendor_timeout"
-      )) === null
-    ) {
-      return "wait";
-    }
+    const failed = await StepRepo.markFailed(
+      step._id,
+      renderStepStatusSchema.enum.submitted,
+      "vendor_timeout"
+    );
+    if (!failed) return "wait";
     await Manager.failJob(
       job,
       failureCodeSchema.enum.vendor_timeout,
@@ -363,7 +365,7 @@ export class Manager {
       code,
       detail
     );
-    if (failed === null) return;
+    if (!failed) return;
     if (job.kind === renderJobKindSchema.enum.render) {
       await ProjectRepo.setStatus(job.projectId, projectStatusSchema.enum.failed, code);
     } else {
@@ -436,7 +438,7 @@ export class Manager {
    * can be found in the vendor's dashboard.
    */
   private static async recordSubmit(step: RenderStepDoc, fields: SubmittedFields): Promise<void> {
-    if ((await StepRepo.markSubmitted(step._id, fields)) === null) {
+    if (!(await StepRepo.markSubmitted(step._id, fields))) {
       console.error(
         `[submit] step ${step._id} moved during submit; vendor request ${fields.vendorRequestId} is orphaned`
       );
@@ -564,7 +566,7 @@ export class Manager {
     await posterFrame(
       exportPath,
       posterPath,
-      Math.min(durationSeconds - 0.5, (overlay?.fadeInAt ?? 0) + 1)
+      Math.min(durationSeconds - 0.5, (overlay?.showAt ?? 0) + 1)
     );
 
     const exportKey = `projects/${project._id}/export.mp4`;
@@ -584,7 +586,7 @@ export class Manager {
       billableUnits: sumOrNull(steps.map((s) => s.billableUnits)),
       estimatedCostUsd: sumOrNull(steps.map((s) => s.estimatedCostUsd)),
     });
-    if (completed !== null && job.kind === renderJobKindSchema.enum.render) {
+    if (completed && job.kind === renderJobKindSchema.enum.render) {
       await ProjectRepo.setStatus(job.projectId, projectStatusSchema.enum.complete);
     }
   }
@@ -611,7 +613,7 @@ function styleFromDefaults(defaults: OverlayDefaults | null): OverlayStyle | nul
     font: defaults.font,
     color: defaults.color,
     position: defaults.position,
-    fadeInAt: defaults.fadeInAt,
+    showAt: defaults.showAt,
   };
 }
 
@@ -631,7 +633,7 @@ export function overlaySpec(
     font: style.font,
     color: style.color,
     position: style.position,
-    fadeInAt: style.fadeInAt,
+    showAt: style.showAt,
   };
 }
 

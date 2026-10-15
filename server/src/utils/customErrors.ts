@@ -1,71 +1,73 @@
+import { type ErrorCode, errorCodeSchema } from "@creator/shared";
 import { StatusCodes } from "http-status-codes";
+import { errorMessages } from "./errorMessages.js";
 
 /**
- * Every error the API returns on purpose. `code` is a stable machine string
- * (`insufficient_credits`, not "Not enough credits") so the client switches
- * on it and the message can change without breaking anything. Routers throw
- * these; `errorHandler` turns them into `{ message, code, details? }`.
+ * Every error the API returns on purpose. Thrown by `code` alone, a value of
+ * the shared `errorCodeSchema` the client switches on; the message comes
+ * from `errorMessages`, so it is written once and can change without
+ * breaking anything. `details` carries what is specific to this occurrence.
+ * `errorHandler` turns these into `{ message, code, details? }`.
  */
 export class CustomError extends Error {
   statusCode: number;
-  code: string;
+  code: ErrorCode;
+  details: string[] | undefined;
 
-  constructor(message: string, statusCode: number, code: string) {
-    super(message);
+  constructor(code: ErrorCode, statusCode: number, details?: string[]) {
+    super(errorMessages[code]);
     this.name = new.target.name;
     this.statusCode = statusCode;
     this.code = code;
+    this.details = details;
   }
 }
 
 export class BadRequestError extends CustomError {
-  constructor(message: string, code = "bad_request") {
-    super(message, StatusCodes.BAD_REQUEST, code);
+  constructor(code: ErrorCode, details?: string[]) {
+    super(code, StatusCodes.BAD_REQUEST, details);
   }
 }
 
 export class UnauthorizedError extends CustomError {
-  constructor(message = "Not signed in", code = "unauthorized") {
-    super(message, StatusCodes.UNAUTHORIZED, code);
+  constructor(code: ErrorCode, details?: string[]) {
+    super(code, StatusCodes.UNAUTHORIZED, details);
   }
 }
 
 export class PaymentRequiredError extends CustomError {
-  constructor(message: string, code = "insufficient_credits") {
-    super(message, StatusCodes.PAYMENT_REQUIRED, code);
+  constructor(code: ErrorCode, details?: string[]) {
+    super(code, StatusCodes.PAYMENT_REQUIRED, details);
   }
 }
 
 export class ForbiddenError extends CustomError {
-  constructor(message = "Not allowed", code = "forbidden") {
-    super(message, StatusCodes.FORBIDDEN, code);
+  constructor(code: ErrorCode, details?: string[]) {
+    super(code, StatusCodes.FORBIDDEN, details);
   }
 }
 
 export class NotFoundError extends CustomError {
-  constructor(message: string, code = "not_found") {
-    super(message, StatusCodes.NOT_FOUND, code);
+  constructor(code: ErrorCode, details?: string[]) {
+    super(code, StatusCodes.NOT_FOUND, details);
   }
 }
 
 export class ConflictError extends CustomError {
-  constructor(message: string, code = "conflict") {
-    super(message, StatusCodes.CONFLICT, code);
+  constructor(code: ErrorCode, details?: string[]) {
+    super(code, StatusCodes.CONFLICT, details);
   }
 }
 
 export class TooManyRequestsError extends CustomError {
-  constructor(message = "Too many requests", code = "rate_limited") {
-    super(message, StatusCodes.TOO_MANY_REQUESTS, code);
+  constructor(code: ErrorCode, details?: string[]) {
+    super(code, StatusCodes.TOO_MANY_REQUESTS, details);
   }
 }
 
-/** One line per failed field, `"path: message"`, produced by `validate()`. */
-export class ValidationError extends CustomError {
-  details: string[];
-
-  constructor(message: string, details: string[]) {
-    super(message, StatusCodes.BAD_REQUEST, "validation_failed");
-    this.details = details;
+/** A Zod failure. One detail line per failed field, `"path: message"`, from `validate()`. */
+export class ValidationError extends BadRequestError {
+  constructor(details: string[]) {
+    super(errorCodeSchema.enum.validation_failed, details);
   }
 }

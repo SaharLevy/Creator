@@ -83,7 +83,6 @@ async function makePhotos(): Promise<Types.ObjectId[]> {
     const asset = await AssetRepo.create({
       userId,
       storageKey: `uploads/${userId}/p${i}.jpg`,
-      kind: "face",
     });
     await AssetRepo.setModeration(asset._id, "ok");
     ids.push(asset._id);

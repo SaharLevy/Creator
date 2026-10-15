@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { characterStatusSchema, templateStatusSchema } from "@creator/shared";
+import { characterStatusSchema, errorCodeSchema, templateStatusSchema } from "@creator/shared";
 import type { Types } from "mongoose";
 import { Repo as CharacterRepo } from "../characters/repo.js";
 import type { CharacterDoc } from "../characters/types.js";
@@ -8,12 +8,16 @@ import { Repo as RenderJobRepo } from "../renderJobs/repo.js";
 import type { VideoJobDoc } from "../renderJobs/types.js";
 import { Repo as TemplateRepo } from "../templates/repo.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../utils/customErrors.js";
+import { isDuplicateKeyError } from "../utils/duplicateKey.js";
 import type { PaginationQuery } from "../utils/validators.js";
 import { Repo } from "./repo.js";
 import type { CreateProjectInput, ProjectDoc } from "./types.js";
 
 /** Long enough that a render claimed a second ago still has its job write in flight. */
 export const ORPHAN_AFTER_MS = 5 * 60 * 1000;
+
+/** 64 random bits make a collision near-impossible; a few tries make it certain we never 500 on one. */
+const SHARE_SLUG_ATTEMPTS = 3;
 
 export class Manager {
   static findById(id: Types.ObjectId, userId: Types.ObjectId): Promise<ProjectDoc> {
@@ -32,37 +36,46 @@ export class Manager {
   static async create(userId: Types.ObjectId, newProject: CreateProjectInput): Promise<ProjectDoc> {
     const template = await TemplateRepo.findById(newProject.templateId);
     if (template.status === templateStatusSchema.enum.retired) {
-      throw new NotFoundError("Template not found", "template_not_found");
+      throw new NotFoundError(errorCodeSchema.enum.template_not_found);
     }
     await CharacterRepo.findManyOwned(newProject.characterIds, userId);
 
     for (const field of template.fieldSchema) {
       const value = newProject.fieldValues[field.key];
       if (field.required && !value) {
-        throw new BadRequestError(`Field "${field.key}" is required`, "field_required");
+        throw new BadRequestError(errorCodeSchema.enum.field_required, [`${field.key}: required`]);
       }
       if (value !== undefined && value.length > field.maxLength) {
-        throw new BadRequestError(`Field "${field.key}" is too long`, "field_too_long");
+        throw new BadRequestError(errorCodeSchema.enum.field_too_long, [
+          `${field.key}: at most ${field.maxLength} characters`,
+        ]);
       }
     }
 
-    return Repo.create({
-      userId,
-      templateId: template._id,
-      templateVersion: template.version,
-      pipelineSnapshot: {
-        sourceVideoKey: template.sourceVideoKey,
-        durationSeconds: template.durationSeconds,
-        resolution: template.resolution,
-        aspectRatio: template.aspectRatio,
-        seed: template.seed,
-        audio: template.audio,
-        steps: template.pipeline.map((s) => s.toObject()),
-      },
-      characterIds: newProject.characterIds,
-      fieldValues: newProject.fieldValues,
-      shareSlug: shareSlugFor(newProject.fieldValues.name ?? template.slug),
-    });
+    const slugBase = newProject.fieldValues.name ?? template.slug;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await Repo.create({
+          userId,
+          templateId: template._id,
+          templateVersion: template.version,
+          pipelineSnapshot: {
+            sourceVideoKey: template.sourceVideoKey,
+            durationSeconds: template.durationSeconds,
+            resolution: template.resolution,
+            aspectRatio: template.aspectRatio,
+            seed: template.seed,
+            audio: template.audio,
+            steps: template.pipeline.map((s) => s.toObject()),
+          },
+          characterIds: newProject.characterIds,
+          fieldValues: newProject.fieldValues,
+          shareSlug: shareSlugFor(slugBase),
+        });
+      } catch (err) {
+        if (attempt >= SHARE_SLUG_ATTEMPTS || !isDuplicateKeyError(err, "shareSlug")) throw err;
+      }
+    }
   }
 
   /**
@@ -75,13 +88,9 @@ export class Manager {
     const notReady = characters.find(
       (c) => c.status !== characterStatusSchema.enum.ready || c.sheetKeys.length === 0
     );
-    if (notReady !== undefined) {
-      throw new ConflictError("A character's sheet is not ready", "character_not_ready");
-    }
+    if (notReady) throw new ConflictError(errorCodeSchema.enum.character_not_ready);
     const claimed = await Repo.claimForRender(id, userId);
-    if (claimed === null) {
-      throw new ConflictError("A render is already in progress", "render_in_progress");
-    }
+    if (!claimed) throw new ConflictError(errorCodeSchema.enum.render_in_progress);
     const ordered = claimed.characterIds.map(
       (characterId) => characters.find((c) => c._id.equals(characterId)) as CharacterDoc
     );
@@ -98,7 +107,7 @@ export class Manager {
     let failed = 0;
     for (const project of stale) {
       if (await RenderJobRepo.hasActiveVideoJob(project._id)) continue;
-      if ((await Repo.failOrphan(project._id)) !== null) failed += 1;
+      if (await Repo.failOrphan(project._id)) failed += 1;
     }
     return failed;
   }
@@ -106,8 +115,9 @@ export class Manager {
 
 /**
  * Readable plus random: two people called Noam collide, and without the
- * suffix anyone could guess strangers' links from common names. Six bytes,
- * so guessing even one common name's links is out of reach.
+ * suffix anyone could guess strangers' links from common names. Eight bytes
+ * (64 bits), the low end of the usual guidance for a secret link. The name
+ * in the URL is deliberate: it is also drawn on the video the link opens.
  */
 function shareSlugFor(name: string): string {
   const base =
@@ -116,5 +126,5 @@ function shareSlugFor(name: string): string {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 40) || "video";
-  return `${base}-${randomBytes(6).toString("hex")}`;
+  return `${base}-${randomBytes(8).toString("hex")}`;
 }

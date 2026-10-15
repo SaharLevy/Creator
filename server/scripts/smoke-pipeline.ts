@@ -113,7 +113,7 @@ async function main(): Promise<void> {
     ],
     pipeline: [
       { type: "edit", promptTemplate: toTemplate(editTxt) },
-      { type: "ffmpeg", overlayDefaults: { lineFields: ["name", "date"], font: "playfair", color: "#F5E6C8", position: "lower-third", fadeInAt: 12 } },
+      { type: "ffmpeg", overlayDefaults: { lineFields: ["name", "date"], font: "playfair", color: "#F5E6C8", position: "lower-third", showAt: 12 } },
     ],
   });
 
@@ -123,7 +123,7 @@ async function main(): Promise<void> {
   for (const file of photos) {
     const key = `uploads/${userId}/${file}`;
     await storage.putFile(key, resolve(FIXTURES, file), file.endsWith(".png") ? "image/png" : "image/jpeg");
-    const asset = await AssetRepo.create({ userId, storageKey: key, kind: "face" });
+    const asset = await AssetRepo.create({ userId, storageKey: key });
     await AssetRepo.setModeration(asset._id, "ok");
     assetIds.push(asset._id);
   }

@@ -157,25 +157,27 @@ export class FalProvider implements VideoProvider {
 
     if (ref.model === SHEET_ENDPOINT) {
       const url = (data as SheetOutput).images?.[0]?.url;
-      if (url === undefined)
+      if (url === undefined) {
         return {
           state: "failed",
           reason: "No image in the response",
           refused: false,
           billable: true,
         };
+      }
       return { state: "done", kind: "image", url, billableUnits };
     }
 
     const out = data as WanOutput;
     const url = out.video?.url;
-    if (url === undefined)
+    if (url === undefined) {
       return {
         state: "failed",
         reason: "No video in the response",
         refused: false,
         billable: true,
       };
+    }
     return {
       state: "done",
       kind: "video",

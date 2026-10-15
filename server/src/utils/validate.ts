@@ -52,7 +52,6 @@ export const validate = <
       if (error instanceof z.ZodError) {
         next(
           new ValidationError(
-            "Validation failed",
             error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`)
           )
         );

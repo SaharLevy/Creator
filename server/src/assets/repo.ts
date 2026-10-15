@@ -1,4 +1,4 @@
-import type { ModerationStatus } from "@creator/shared";
+import { errorCodeSchema, type ModerationStatus } from "@creator/shared";
 import type { Types } from "mongoose";
 import { NotFoundError } from "../utils/customErrors.js";
 import { uniqueIds } from "../utils/ids.js";
@@ -8,7 +8,7 @@ import type { AssetDoc, NewAsset } from "./types.js";
 export class Repo {
   static findById(id: Types.ObjectId, userId: Types.ObjectId): Promise<AssetDoc> {
     return Asset.findOne({ _id: id, userId })
-      .orFail(() => new NotFoundError("Photo not found", "asset_not_found"))
+      .orFail(() => new NotFoundError(errorCodeSchema.enum.asset_not_found))
       .exec();
   }
 
@@ -21,7 +21,7 @@ export class Repo {
     const unique = uniqueIds(ids);
     const assets = await Asset.find({ _id: { $in: unique }, userId }).exec();
     if (assets.length !== unique.length) {
-      throw new NotFoundError("Photo not found", "asset_not_found");
+      throw new NotFoundError(errorCodeSchema.enum.asset_not_found);
     }
     return assets;
   }

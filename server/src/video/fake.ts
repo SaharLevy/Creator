@@ -56,17 +56,20 @@ export class FakeProvider implements VideoProvider {
       this.pendingCalls -= 1;
       return { state: "running" };
     }
-    if (this.willRefuse)
+    if (this.willRefuse) {
       return {
         state: "failed",
         reason: "content_policy_violation",
         refused: true,
         billable: false,
       };
-    if (this.willFail !== null)
+    }
+    if (this.willFail !== null) {
       return { state: "failed", reason: this.willFail, refused: false, billable: false };
-    if (ref.model === "fake/sheet")
+    }
+    if (ref.model === "fake/sheet") {
       return { state: "done", kind: "image", url: this.sheetUrl, billableUnits: 1 };
+    }
     return {
       state: "done",
       kind: "video",

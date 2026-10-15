@@ -1,9 +1,10 @@
+import { errorCodeSchema } from "@creator/shared";
 import { jest } from "@jest/globals";
 import express from "express";
 import { StatusCodes } from "http-status-codes";
 import request from "supertest";
 import { z } from "zod";
-import { NotFoundError } from "../../src/utils/customErrors.js";
+import { BadRequestError, NotFoundError } from "../../src/utils/customErrors.js";
 import { errorHandler } from "../../src/utils/errorHandler.js";
 import { validate } from "../../src/utils/validate.js";
 import { emptyObject, paginationQuery } from "../../src/utils/validators.js";
@@ -37,10 +38,14 @@ app.get(
   validate(
     { params: z.object({ id: z.string() }).strict(), body: emptyObject, query: emptyObject },
     async () => {
-      throw new NotFoundError("Item not found", "item_not_found");
+      throw new NotFoundError(errorCodeSchema.enum.template_not_found);
     }
   )
 );
+
+app.get("/fields", async () => {
+  throw new BadRequestError(errorCodeSchema.enum.field_required, ["name: required"]);
+});
 
 app.get("/boom", async () => {
   throw new Error("database exploded: mongodb://secret");
@@ -71,10 +76,20 @@ describe("validate", () => {
     expect(res.body.details).toEqual([expect.stringMatching(/^name: /)]);
   });
 
-  it("passes a thrown CustomError to the handler with its code", async () => {
+  it("passes a thrown CustomError to the handler with its code and message", async () => {
     const res = await request(app).get("/items/abc");
     expect(res.status).toBe(404);
-    expect(res.body).toEqual({ message: "Item not found", code: "item_not_found" });
+    expect(res.body).toEqual({ message: "Template not found", code: "template_not_found" });
+  });
+
+  it("sends a CustomError's details", async () => {
+    const res = await request(app).get("/fields");
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      message: "A required field is missing",
+      code: "field_required",
+      details: ["name: required"],
+    });
   });
 });
 

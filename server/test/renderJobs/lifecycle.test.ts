@@ -176,7 +176,7 @@ async function makeTemplate() {
           font: "playfair",
           color: "#F5E6C8",
           position: "lower-third",
-          fadeInAt: 1,
+          showAt: 1,
         },
       },
     ],
@@ -188,7 +188,7 @@ async function makeReadyCharacter() {
   for (let i = 0; i < 3; i += 1) {
     const key = `uploads/${userId}/p${i}.jpg`;
     await storage.putFile(key, join(dir, "photo.jpg"), "image/jpeg");
-    const asset = await AssetRepo.create({ userId, storageKey: key, kind: "face" });
+    const asset = await AssetRepo.create({ userId, storageKey: key });
     await AssetRepo.setModeration(asset._id, "ok");
     assetIds.push(asset._id);
   }
@@ -244,7 +244,7 @@ describe("render job", () => {
       characterIds: [character._id],
       fieldValues: { name: "Noam" },
     });
-    expect(project.shareSlug).toMatch(/^noam-[0-9a-f]{12}$/);
+    expect(project.shareSlug).toMatch(/^noam-[0-9a-f]{16}$/);
 
     await ProjectManager.requestRender(project._id, userId);
     expect((await ProjectRepo.findById(project._id, userId))?.status).toBe("rendering");
@@ -280,7 +280,7 @@ describe("render job", () => {
   });
 
   it("draws the words from fieldValues, placed by the template's lineFields", () => {
-    const style = { font: "playfair", color: "#FFFFFF", position: "centre", fadeInAt: 1 } as const;
+    const style = { font: "playfair", color: "#FFFFFF", position: "centre", showAt: 1 } as const;
     const values = new Map([
       ["name", "Noam"],
       ["date", "2026"],

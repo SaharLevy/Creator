@@ -1,9 +1,6 @@
 import { z } from "zod";
 import { isoDateString, objectIdString, storageKeySchema } from "../common/schemas.js";
 
-export const assetKindSchema = z.enum(["face", "fullBody", "object", "scene"]);
-export type AssetKind = z.infer<typeof assetKindSchema>;
-
 export const moderationStatusSchema = z.enum(["pending", "ok", "blocked"]);
 export type ModerationStatus = z.infer<typeof moderationStatusSchema>;
 
@@ -16,7 +13,6 @@ export const assetSchema = z.object({
   _id: objectIdString,
   userId: objectIdString,
   storageKey: storageKeySchema,
-  kind: assetKindSchema,
   qualityPassed: z.boolean().nullable(),
   moderation: moderationStatusSchema,
   createdAt: isoDateString,
@@ -32,7 +28,6 @@ export type Asset = z.infer<typeof assetSchema>;
 export const uploadUrlBodySchema = z.object({
   filename: z.string().min(1),
   contentType: z.enum(["image/jpeg", "image/png", "image/webp"]),
-  kind: assetKindSchema,
 });
 export type UploadUrlBody = z.infer<typeof uploadUrlBodySchema>;
 

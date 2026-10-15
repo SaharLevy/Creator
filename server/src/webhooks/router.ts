@@ -1,6 +1,8 @@
+import { errorCodeSchema } from "@creator/shared";
 import express, { Router } from "express";
 import { StatusCodes } from "http-status-codes";
 import { Manager as RenderJobManager } from "../renderJobs/manager.js";
+import { UnauthorizedError } from "../utils/customErrors.js";
 import { getProvider } from "../video/index.js";
 
 /**
@@ -23,12 +25,7 @@ webhooksRouter.post(
         Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])
       );
       const event = await getProvider().verifyWebhook(rawBody, headers);
-      if (event === null) {
-        res
-          .status(StatusCodes.UNAUTHORIZED)
-          .json({ message: "Bad signature", code: "bad_signature" });
-        return;
-      }
+      if (!event) throw new UnauthorizedError(errorCodeSchema.enum.bad_signature);
       const outcome = await RenderJobManager.onWebhook(event);
       res.status(StatusCodes.OK).json({ outcome });
     } catch (err) {

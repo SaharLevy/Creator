@@ -31,7 +31,7 @@ const fieldSchema = new Schema(
  * What FFmpeg draws. `lineFields` names the field keys whose values go on
  * the two lines, top first — the words always come from the project's
  * `fieldValues`, never from a second copy. The style is the default until
- * the user picks their own. `fadeInAt` is set per template against footage
+ * the user picks their own. `showAt` is set per template against footage
  * whose length is known — the text appears once the camera has settled.
  */
 const overlayDefaultsSchema = new Schema(
@@ -40,7 +40,7 @@ const overlayDefaultsSchema = new Schema(
     font: { type: String, required: true },
     color: { type: String, required: true },
     position: { type: String, enum: overlayPositionSchema.options, required: true },
-    fadeInAt: { type: Number, required: true },
+    showAt: { type: Number, required: true },
   },
   { _id: false }
 );

@@ -1,4 +1,4 @@
-import { renderJobStatusSchema } from "@creator/shared";
+import { errorCodeSchema, renderJobStatusSchema } from "@creator/shared";
 import type { Types } from "mongoose";
 import { NotFoundError } from "../utils/customErrors.js";
 import { RenderJob, SheetJob, VideoJob } from "./model.js";
@@ -32,7 +32,7 @@ const ACTIVE = [renderJobStatusSchema.enum.queued, renderJobStatusSchema.enum.pr
 export class Repo {
   static findById(id: Types.ObjectId): Promise<RenderJobDoc> {
     return RenderJob.findById<RenderJobDoc>(id)
-      .orFail(() => new NotFoundError("Render job not found", "render_job_not_found"))
+      .orFail(() => new NotFoundError(errorCodeSchema.enum.render_job_not_found))
       .exec();
   }
 

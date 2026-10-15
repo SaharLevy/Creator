@@ -1,4 +1,4 @@
-import { characterConsent, moderationStatusSchema } from "@creator/shared";
+import { characterConsent, errorCodeSchema, moderationStatusSchema } from "@creator/shared";
 import type { Types } from "mongoose";
 import { Repo as AssetRepo } from "../assets/repo.js";
 import type { AssetDoc } from "../assets/types.js";
@@ -45,10 +45,7 @@ export class Manager {
     newCharacter: CreateCharacterInput
   ): Promise<{ character: CharacterDoc; job: SheetJobDoc }> {
     if (newCharacter.consentVersion !== characterConsent.version) {
-      throw new BadRequestError(
-        "The consent text has changed; please accept it again",
-        "consent_outdated"
-      );
+      throw new BadRequestError(errorCodeSchema.enum.consent_outdated);
     }
     const assets = await AssetRepo.findManyOwned(newCharacter.assetIds, userId);
     const usable = usablePhotos(assets);
@@ -73,15 +70,14 @@ export class Manager {
   /**
    * A new sheet is a new generation; the old one is never overwritten. The
    * photos are checked again, because moderation can change after the
-   * character was made.
+   * character was made. That check throws before the claim, so too few
+   * usable photos never claims the sheet or reaches the vendor.
    */
   static async regenerateSheet(id: Types.ObjectId, userId: Types.ObjectId): Promise<SheetJobDoc> {
     const current = await Repo.findById(id, userId);
     const usable = usablePhotos(await AssetRepo.findManyOwned(current.assetIds, userId));
     const character = await Repo.claimForSheet(id, userId);
-    if (character === null) {
-      throw new ConflictError("A sheet is already being generated", "sheet_in_progress");
-    }
+    if (!character) throw new ConflictError(errorCodeSchema.enum.sheet_in_progress);
     return RenderJobManager.createSheetJob(
       character,
       usable.map((a) => a.storageKey)
@@ -103,7 +99,7 @@ export class Manager {
     let failed = 0;
     for (const character of stale) {
       if (await RenderJobRepo.hasActiveSheetJob(character._id)) continue;
-      if ((await Repo.failOrphan(character._id)) !== null) failed += 1;
+      if (await Repo.failOrphan(character._id)) failed += 1;
     }
     return failed;
   }
@@ -133,10 +129,9 @@ function usablePhotos(assets: AssetDoc[]): AssetDoc[] {
     (a) => a.moderation === moderationStatusSchema.enum.ok && a.qualityPassed !== false
   );
   if (usable.length < MIN_USABLE_PHOTOS) {
-    throw new BadRequestError(
-      `At least ${MIN_USABLE_PHOTOS} usable photos are needed; ${usable.length} passed checks`,
-      "not_enough_photos"
-    );
+    throw new BadRequestError(errorCodeSchema.enum.not_enough_photos, [
+      `assetIds: ${usable.length} of ${MIN_USABLE_PHOTOS} needed photos passed checks`,
+    ]);
   }
   return usable;
 }

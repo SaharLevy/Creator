@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { characterConsent } from "@creator/shared";
+import { jest } from "@jest/globals";
 import { Types } from "mongoose";
 import { Repo as AssetRepo } from "../../src/assets/repo.js";
 import { Repo as CharacterRepo } from "../../src/characters/repo.js";
@@ -9,6 +10,7 @@ import { type FinalizeJob, type RendersJob, setQueuesForTest } from "../../src/c
 import { sheetStorageKeys } from "../../src/media/sheetSplit.js";
 import { Manager } from "../../src/projects/manager.js";
 import { Project } from "../../src/projects/model.js";
+import { Repo } from "../../src/projects/repo.js";
 import { RenderJob } from "../../src/renderJobs/model.js";
 import { DiskStorage } from "../../src/storage/disk.js";
 import { setStorage } from "../../src/storage/index.js";
@@ -93,7 +95,7 @@ async function makeTemplate() {
           font: "playfair",
           color: "#F5E6C8",
           position: "lower-third",
-          fadeInAt: 1,
+          showAt: 1,
         },
       },
     ],
@@ -107,7 +109,6 @@ async function makeReadyCharacter(owner: Types.ObjectId = userId) {
     const asset = await AssetRepo.create({
       userId: owner,
       storageKey: `uploads/${owner}/p${i}.jpg`,
-      kind: "face",
     });
     await AssetRepo.setModeration(asset._id, "ok");
     assetIds.push(asset._id);
@@ -189,5 +190,52 @@ describe("failOrphans", () => {
     const untouched = await Project.findById(fresh._id);
     expect(untouched?.status).toBe("rendering");
     expect(untouched?.failureCode).toBeNull();
+  });
+});
+
+describe("share slug", () => {
+  const slugClash = Object.assign(new Error("E11000 duplicate key"), {
+    code: 11000,
+    keyPattern: { shareSlug: 1 },
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("retries with a new suffix when the slug collides", async () => {
+    const template = await makeTemplate();
+    const real = Repo.create.bind(Repo);
+    const create = jest
+      .spyOn(Repo, "create")
+      .mockRejectedValueOnce(slugClash)
+      .mockImplementation(real);
+
+    const project = await makeProject(template._id);
+
+    expect(create).toHaveBeenCalledTimes(2);
+    const slugs = create.mock.calls.map(([fields]) => fields.shareSlug);
+    expect(slugs[0]).not.toBe(slugs[1]);
+    expect(project.shareSlug).toBe(slugs[1]);
+  });
+
+  it("gives up after three collisions", async () => {
+    const template = await makeTemplate();
+    const create = jest.spyOn(Repo, "create").mockRejectedValue(slugClash);
+
+    await expect(makeProject(template._id)).rejects.toBe(slugClash);
+    expect(create).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not retry a duplicate on any other field", async () => {
+    const template = await makeTemplate();
+    const otherClash = Object.assign(new Error("E11000 duplicate key"), {
+      code: 11000,
+      keyPattern: { userId: 1 },
+    });
+    const create = jest.spyOn(Repo, "create").mockRejectedValue(otherClash);
+
+    await expect(makeProject(template._id)).rejects.toBe(otherClash);
+    expect(create).toHaveBeenCalledTimes(1);
   });
 });

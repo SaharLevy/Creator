@@ -90,9 +90,10 @@ Six files per model: `router.ts` `manager.ts` `repo.ts` `model.ts` `types.ts`
 - Router exports are feature-prefixed: `templatesRouter`, never a bare
   `Router` — it collides with Express's import.
 - Errors go out as `{ message, code, details? }` (`errorResponseSchema` in
-  shared). `code` is a stable machine string the client switches on. Every
-  custom error class carries one; `errorHandler` hides anything that isn't a
-  `CustomError` behind a generic 500.
+  shared). `code` is a value of shared's `errorCodeSchema`, the stable
+  string the client switches on; errors are thrown by code alone and the
+  message comes from `utils/errorMessages.ts`. `errorHandler` hides anything
+  that isn't a `CustomError` behind a generic 500.
 - `objectIdString` and enums come from `@creator/shared`. `utils/validators.ts`
   is for server-only schemas (pagination, etc.).
 - `types.ts` per slice: `InferSchemaType<typeof schema>` for the document,
