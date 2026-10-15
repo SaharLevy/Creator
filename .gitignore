@@ -11,3 +11,6 @@ dist/
 server/scripts/fixtures/*
 !server/scripts/fixtures/README.md
 .storage/
+
+# Local dev seed: dummy data for Compass, not part of the app.
+server/scripts/seed-dev.ts
