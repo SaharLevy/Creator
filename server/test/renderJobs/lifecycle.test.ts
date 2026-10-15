@@ -1,16 +1,19 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { characterConsent } from "@creator/shared";
+import { jest } from "@jest/globals";
 import { Types } from "mongoose";
 import { Repo as AssetRepo } from "../../src/assets/repo.js";
 import { Manager as CharacterManager } from "../../src/characters/manager.js";
 import { Repo as CharacterRepo } from "../../src/characters/repo.js";
 import { type FinalizeJob, type RendersJob, setQueuesForTest } from "../../src/config/queues.js";
 import { probeDuration } from "../../src/media/probe.js";
+import { sheetStorageKeys } from "../../src/media/sheetSplit.js";
 import { Manager as ProjectManager } from "../../src/projects/manager.js";
+import { Project } from "../../src/projects/model.js";
 import { Repo as ProjectRepo } from "../../src/projects/repo.js";
 import { Manager, overlaySpec } from "../../src/renderJobs/manager.js";
 import { Repo as JobRepo } from "../../src/renderJobs/repo.js";
@@ -109,6 +112,19 @@ beforeAll(() => {
     "1",
     join(dir, "photo.jpg"),
   ]);
+  writeFileSync(join(dir, "broken.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x13, 0x37]));
+  execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=white:s=3x200",
+    "-frames:v",
+    "1",
+    join(dir, "sliver.png"),
+  ]);
 });
 
 afterAll(() => {
@@ -183,6 +199,32 @@ async function makeTemplate() {
   });
 }
 
+/** Photos uploaded and a sheet job queued, nothing run yet. */
+async function startSheet() {
+  const assetIds: Types.ObjectId[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const key = `uploads/${userId}/p${i}.jpg`;
+    await storage.putFile(key, join(dir, "photo.jpg"), "image/jpeg");
+    const asset = await AssetRepo.create({ userId, storageKey: key });
+    await AssetRepo.setModeration(asset._id, "ok");
+    assetIds.push(asset._id);
+  }
+  return CharacterManager.create(userId, {
+    label: "Me",
+    assetIds,
+    consentVersion: characterConsent.version,
+  });
+}
+
+/** Submits the sheet job's one step and returns it, ready to be collected. */
+async function submittedSheetStep(jobId: Types.ObjectId) {
+  await Manager.runNextStep(jobId);
+  rendersQ.length = 0;
+  const [step] = await StepRepo.listByJob(jobId);
+  if (!step) throw new Error("no step");
+  return step;
+}
+
 async function makeReadyCharacter() {
   const assetIds: Types.ObjectId[] = [];
   for (let i = 0; i < 3; i += 1) {
@@ -230,6 +272,156 @@ describe("sheet job", () => {
     expect(again?.generation).toBe(2);
     expect(again?.sheetKeys[0]).toMatch(/\/g2\/face\.png$/);
     for (const key of firstKeys) expect(await storage.exists(key)).toBe(true);
+  });
+});
+
+describe("storing a delivered result", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("releases the step on a storage error and stores it on the next collect", async () => {
+    const { character, job } = await startSheet();
+    const step = await submittedSheetStep(job._id);
+    jest.spyOn(storage, "putFile").mockRejectedValueOnce(new Error("storage down"));
+
+    await Manager.collectStep(step._id);
+    const released = await StepRepo.findById(step._id);
+    expect(released.status).toBe("submitted");
+    expect(released.collectFailures).toBe(1);
+    expect((await JobRepo.findById(job._id)).status).toBe("processing");
+
+    await Manager.collectStep(step._id);
+    expect((await StepRepo.findById(step._id)).status).toBe("completed");
+    expect((await CharacterRepo.findById(character._id, userId)).status).toBe("ready");
+  });
+
+  it("leaves the claim held, not the job failed, when a database write in collect throws", async () => {
+    const { job } = await startSheet();
+    const step = await submittedSheetStep(job._id);
+    jest.spyOn(storage, "putFile").mockRejectedValueOnce(new Error("storage down"));
+    jest.spyOn(StepRepo, "releaseAfterFailure").mockRejectedValueOnce(new Error("mongo blip"));
+
+    await expect(Manager.collectStep(step._id)).rejects.toThrow("mongo blip");
+
+    const held = await StepRepo.findById(step._id);
+    expect(held.status).toBe("collecting");
+    expect(held.deliveredAt).not.toBeNull();
+    expect((await JobRepo.findById(job._id)).status).toBe("processing");
+  });
+
+  it("fails the job as collect_failed once the retries run out, and deletes what it wrote", async () => {
+    const { character, job } = await startSheet();
+    const step = await submittedSheetStep(job._id);
+    const keys = sheetStorageKeys(character._id.toString(), 1);
+    const putFile = storage.putFile.bind(storage);
+    jest.spyOn(storage, "putFile").mockImplementation(async (key, path, type) => {
+      if (key !== keys.sheet) throw new Error("storage down");
+      await putFile(key, path, type);
+    });
+
+    for (let i = 0; i < 3; i += 1) await Manager.collectStep(step._id);
+
+    expect((await StepRepo.findById(step._id)).status).toBe("failed");
+    const failed = await JobRepo.findById(job._id);
+    expect(failed.failureCode).toBe("collect_failed");
+    expect(failed.failureDetail).toBe("storing failed: storage down");
+    expect((await CharacterRepo.findById(character._id, userId)).status).toBe("failed");
+    expect(await storage.exists(keys.sheet)).toBe(false);
+  });
+
+  it("keeps a delivered step through a status outage without counting it as a failure", async () => {
+    const { job } = await startSheet();
+    const step = await submittedSheetStep(job._id);
+    await RenderStep.updateOne({ _id: step._id }, { deliveredAt: new Date() });
+    fake.unreachableCalls = 5;
+
+    for (let i = 0; i < 5; i += 1) await Manager.collectStep(step._id);
+
+    const released = await StepRepo.findById(step._id);
+    expect(released.status).toBe("submitted");
+    expect(released.collectFailures).toBe(0);
+    expect((await JobRepo.findById(job._id)).status).toBe("processing");
+  });
+
+  it("gives up as collect_failed on a result delivered hours ago and never stored", async () => {
+    const { job } = await startSheet();
+    const step = await submittedSheetStep(job._id);
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { deliveredAt: new Date(Date.now() - 7 * 60 * 60 * 1000) }
+    );
+
+    await Manager.collectStep(step._id);
+
+    expect((await StepRepo.findById(step._id)).status).toBe("failed");
+    const failed = await JobRepo.findById(job._id);
+    expect(failed.failureCode).toBe("collect_failed");
+    expect(failed.failureDetail).toBe("Delivered 7 h ago and never stored");
+  });
+
+  it("fails at once as vendor_failed when the vendor's file can't be read", async () => {
+    const { character, job } = await startSheet();
+    const step = await submittedSheetStep(job._id);
+    fake.sheetUrl = pathToFileURL(join(dir, "broken.png")).href;
+
+    await Manager.collectStep(step._id);
+
+    const collected = await StepRepo.findById(step._id);
+    expect(collected.status).toBe("failed");
+    expect(collected.collectFailures).toBe(0);
+    expect((await JobRepo.findById(job._id)).failureCode).toBe("vendor_failed");
+    expect((await CharacterRepo.findById(character._id, userId)).status).toBe("failed");
+  });
+
+  it("fails at once as vendor_failed when the sheet is too narrow to split", async () => {
+    const { character, job } = await startSheet();
+    const step = await submittedSheetStep(job._id);
+    fake.sheetUrl = pathToFileURL(join(dir, "sliver.png")).href;
+
+    await Manager.collectStep(step._id);
+
+    const collected = await StepRepo.findById(step._id);
+    expect(collected.status).toBe("failed");
+    expect(collected.collectFailures).toBe(0);
+    const failed = await JobRepo.findById(job._id);
+    expect(failed.failureCode).toBe("vendor_failed");
+    expect(failed.failureDetail).toMatch(/^The vendor's output can't be read/);
+    expect(await storage.exists(sheetStorageKeys(character._id.toString(), 1).sheet)).toBe(false);
+  });
+
+  it("deletes a half-written sheet when the character is deleted between attempts", async () => {
+    const { character, job } = await startSheet();
+    const step = await submittedSheetStep(job._id);
+    const keys = sheetStorageKeys(character._id.toString(), 1);
+    const putFile = storage.putFile.bind(storage);
+    const spy = jest.spyOn(storage, "putFile").mockImplementation(async (key, path, type) => {
+      if (key !== keys.sheet) throw new Error("storage down");
+      await putFile(key, path, type);
+    });
+    await Manager.collectStep(step._id);
+    expect(await storage.exists(keys.sheet)).toBe(true);
+
+    spy.mockRestore();
+    await CharacterManager.deleteCharacter(character._id, userId);
+    await Manager.collectStep(step._id);
+
+    expect(await storage.exists(keys.sheet)).toBe(false);
+    expect((await StepRepo.findById(step._id)).status).toBe("completed");
+  });
+
+  it("drops the sheet of a character deleted while it rendered", async () => {
+    const { character, job } = await startSheet();
+    const step = await submittedSheetStep(job._id);
+    await CharacterManager.deleteCharacter(character._id, userId);
+
+    await Manager.collectStep(step._id);
+    await drain();
+
+    const done = await StepRepo.findById(step._id);
+    expect(done.status).toBe("completed");
+    expect(done.artifactKey).toBeNull();
+    expect((await JobRepo.findById(job._id)).status).toBe("completed");
   });
 });
 
@@ -431,18 +623,194 @@ describe("webhook and reconciler", () => {
     expect(finalizeQ).toHaveLength(1);
     finalizeQ.length = 0;
 
-    await RenderStep.updateOne({ _id: step._id }, { submittedAt: new Date(now - 25 * 60 * 1000) });
-    fake.pendingCalls = 1;
+    await RenderStep.updateOne({ _id: step._id }, { submittedAt: new Date(now - 81 * 60 * 1000) });
+    fake.runningCalls = 1;
     expect(await Manager.reconcile(new Date(now))).toMatchObject({ polled: 0, timedOut: 1 });
     expect((await ProjectRepo.findById(project._id, userId))?.failureCode).toBe("vendor_timeout");
   });
 
   it("leaves a step alone when finalize runs before the vendor is done", async () => {
     const { step, job } = await submittedEditStep();
-    fake.pendingCalls = 1;
+    fake.runningCalls = 1;
     await Manager.collectStep(step._id);
     expect((await StepRepo.findById(step._id))?.status).toBe("submitted");
     expect((await JobRepo.findById(job._id))?.status).toBe("processing");
+  });
+});
+
+describe("recording a submit", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("records the submit when the write fails once and then lands", async () => {
+    const { job } = await startSheet();
+    const markSubmitted = jest
+      .spyOn(StepRepo, "markSubmitted")
+      .mockRejectedValueOnce(new Error("mongo blip"));
+
+    await Manager.runNextStep(job._id);
+
+    expect(markSubmitted).toHaveBeenCalledTimes(2);
+    expect(fake.submitted).toHaveLength(1);
+    const [step] = await StepRepo.listByJob(job._id);
+    expect(step?.status).toBe("submitted");
+    expect(step?.vendorRequestId).toBe(fake.submitted[0]?.ref.providerJobId);
+    expect((await JobRepo.findById(job._id)).status).toBe("processing");
+  }, 15_000);
+
+  it("fails as stalled and logs the orphaned request id when the write never lands", async () => {
+    const { character, job } = await startSheet();
+    const markSubmitted = jest
+      .spyOn(StepRepo, "markSubmitted")
+      .mockRejectedValue(new Error("mongo blip"));
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    await Manager.runNextStep(job._id);
+
+    expect(markSubmitted).toHaveBeenCalledTimes(3);
+    expect(fake.submitted).toHaveLength(1);
+    const vendorRequestId = fake.submitted[0]?.ref.providerJobId as string;
+    const [step] = await StepRepo.listByJob(job._id);
+    expect(step?.status).toBe("failed");
+    const failed = await JobRepo.findById(job._id);
+    expect(failed.status).toBe("failed");
+    expect(failed.failureCode).toBe("stalled");
+    expect((await CharacterRepo.findById(character._id, userId)).status).toBe("failed");
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringMatching(new RegExp(`${vendorRequestId}.*orphaned`))
+    );
+  }, 15_000);
+
+  it("doesn't call a request orphaned when the first write landed and only its reply was lost", async () => {
+    const { job } = await startSheet();
+    const real = StepRepo.markSubmitted.bind(StepRepo);
+    jest.spyOn(StepRepo, "markSubmitted").mockImplementationOnce(async (id, fields) => {
+      await real(id, fields);
+      throw new Error("reply lost");
+    });
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    await Manager.runNextStep(job._id);
+
+    const [step] = await StepRepo.listByJob(job._id);
+    expect(step?.status).toBe("submitted");
+    expect((await JobRepo.findById(job._id)).status).toBe("processing");
+    expect(logged).not.toHaveBeenCalledWith(expect.stringContaining("orphaned"));
+  }, 15_000);
+
+  it("fails as vendor_failed when the vendor call itself fails", async () => {
+    const { job } = await startSheet();
+    jest.spyOn(fake, "submitSheet").mockRejectedValueOnce(new Error("fal: 422"));
+
+    await Manager.runNextStep(job._id);
+
+    const failed = await JobRepo.findById(job._id);
+    expect(failed.failureCode).toBe("vendor_failed");
+    expect(failed.failureDetail).toBe("fal: 422");
+  });
+
+  it("fails as stalled when our side fails before the vendor call", async () => {
+    const { job } = await startSheet();
+    jest.spyOn(storage, "signedGetUrl").mockRejectedValueOnce(new Error("storage down"));
+
+    await Manager.runNextStep(job._id);
+
+    expect(fake.submitted).toHaveLength(0);
+    expect((await JobRepo.findById(job._id)).failureCode).toBe("stalled");
+  });
+});
+
+describe("overlay step", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  /** A render job whose edit step is stored and whose ffmpeg step is handed to finalize. */
+  async function ffmpegStepHandedOff() {
+    const template = await makeTemplate();
+    const character = await makeReadyCharacter();
+    const project = await ProjectManager.create(userId, {
+      templateId: template._id,
+      characterIds: [character._id],
+      fieldValues: { name: "Noam" },
+    });
+    await ProjectManager.requestRender(project._id, userId);
+    const [job] = await JobRepo.listByProject(project._id);
+    if (job === undefined) throw new Error("no job");
+    const [edit, ffmpeg] = await StepRepo.listByJob(job._id);
+    if (edit === undefined || ffmpeg === undefined) throw new Error("no steps");
+    await Manager.runNextStep(job._id);
+    await Manager.collectStep(edit._id);
+    await Manager.runNextStep(job._id);
+    rendersQ.length = 0;
+    finalizeQ.length = 0;
+    expect((await StepRepo.findById(ffmpeg._id)).status).toBe("submitted");
+    return { project, job, step: ffmpeg };
+  }
+
+  it("leaves the claim held on a storage error, and completes once the reconciler releases it", async () => {
+    const { project, job, step } = await ffmpegStepHandedOff();
+    const putFile = storage.putFile.bind(storage);
+    let failed = false;
+    jest.spyOn(storage, "putFile").mockImplementation(async (key, path, type) => {
+      if (!failed && key.endsWith("/export.mp4")) {
+        failed = true;
+        throw new Error("storage down");
+      }
+      await putFile(key, path, type);
+    });
+
+    await expect(Manager.collectStep(step._id)).rejects.toThrow("storage down");
+
+    const held = await StepRepo.findById(step._id);
+    expect(held.status).toBe("collecting");
+    expect((await JobRepo.findById(job._id)).status).toBe("processing");
+    expect((await ProjectRepo.findById(project._id, userId)).status).toBe("rendering");
+
+    const now = new Date();
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { claimedAt: new Date(now.getTime() - 11 * 60 * 1000) }
+    );
+    expect(await Manager.reconcile(now)).toMatchObject({ released: 1, stalled: 0 });
+    const released = await StepRepo.findById(step._id);
+    expect(released.status).toBe("submitted");
+    expect(released.collectFailures).toBe(1);
+
+    await Manager.collectStep(step._id);
+    await drain();
+    expect((await StepRepo.findById(step._id)).status).toBe("completed");
+    expect((await ProjectRepo.findById(project._id, userId)).status).toBe("complete");
+  });
+
+  it("fails as ffmpeg_error once the overlay has failed three times", async () => {
+    const { project, job, step } = await ffmpegStepHandedOff();
+    await RenderStep.updateOne({ _id: step._id }, { collectFailures: 3 });
+
+    await Manager.collectStep(step._id);
+
+    expect((await StepRepo.findById(step._id)).status).toBe("failed");
+    expect((await JobRepo.findById(job._id)).failureCode).toBe("ffmpeg_error");
+    const failed = await ProjectRepo.findById(project._id, userId);
+    expect(failed.status).toBe("failed");
+    expect(failed.failureCode).toBe("ffmpeg_error");
+  });
+
+  it("fails at once as ffmpeg_error when there is no master to overlay", async () => {
+    const { project, job, step } = await ffmpegStepHandedOff();
+    await RenderStep.updateOne({ jobId: job._id, stepIndex: 0 }, { artifactKey: null });
+    await Project.updateOne({ _id: project._id }, { masterKey: null });
+
+    await Manager.collectStep(step._id);
+
+    const collected = await StepRepo.findById(step._id);
+    expect(collected.status).toBe("failed");
+    expect(collected.collectFailures).toBe(0);
+    const failed = await JobRepo.findById(job._id);
+    expect(failed.failureCode).toBe("ffmpeg_error");
+    expect(failed.failureDetail).toBe("No master to overlay");
+    expect((await ProjectRepo.findById(project._id, userId)).status).toBe("failed");
   });
 });
 

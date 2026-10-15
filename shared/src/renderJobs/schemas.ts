@@ -22,7 +22,9 @@ export type RenderJobStatus = z.infer<typeof renderJobStatusSchema>;
  * is actionable and "we're retrying, no charge" is reassuring, where a bare
  * "failed" makes all three a support email. `stalled` is work that never
  * started or was interrupted mid-submit; it is failed rather than retried
- * so nothing is paid for twice.
+ * so nothing is paid for twice. `collect_failed` is the vendor delivering
+ * and billing, then our side (download, storage) failing on
+ * every retry: like `ffmpeg_error`, the paid call succeeded.
  */
 export const failureCodeSchema = z.enum([
   "nsfw",
@@ -30,6 +32,7 @@ export const failureCodeSchema = z.enum([
   "vendor_timeout",
   "asset_missing",
   "ffmpeg_error",
+  "collect_failed",
   "insufficient_credits",
   "duration_mismatch",
   "stalled",

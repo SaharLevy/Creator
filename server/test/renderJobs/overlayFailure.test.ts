@@ -1,0 +1,248 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { copyFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { characterConsent } from "@creator/shared";
+import { jest } from "@jest/globals";
+import { Types } from "mongoose";
+import type { FinalizeJob, RendersJob } from "../../src/config/queues.js";
+import type { ExportSpec } from "../../src/media/overlay.js";
+import { useMongo } from "../setup/mongo.js";
+
+/**
+ * Whose fault a failed overlay is. ffmpeg that ran and exited with an error
+ * rejected its input, and the job fails at once as `ffmpeg_error`; ffmpeg
+ * that never started or was killed (the encode timeout) is ours, and the
+ * collect is retried. `overlay.js` is mocked so a test can throw the exact
+ * error `execFile` would; otherwise it copies the master through as the
+ * export. The mock has to be installed before the modules that import it
+ * load, so they are imported below it, not at the top.
+ */
+let exportFailure: Error | null = null;
+let posterFailure: Error | null = null;
+
+jest.unstable_mockModule("../../src/media/overlay.js", () => ({
+  renderExport: async (spec: ExportSpec) => {
+    if (exportFailure) throw exportFailure;
+    await copyFile(spec.masterPath, spec.outPath);
+  },
+  posterFrame: async (_exportPath: string, outPath: string) => {
+    if (posterFailure) throw posterFailure;
+    await writeFile(outPath, "poster");
+  },
+}));
+
+const { Repo: AssetRepo } = await import("../../src/assets/repo.js");
+const { Manager: CharacterManager } = await import("../../src/characters/manager.js");
+const { setQueuesForTest } = await import("../../src/config/queues.js");
+const { Manager: ProjectManager } = await import("../../src/projects/manager.js");
+const { Repo: ProjectRepo } = await import("../../src/projects/repo.js");
+const { Manager } = await import("../../src/renderJobs/manager.js");
+const { Repo: JobRepo } = await import("../../src/renderJobs/repo.js");
+const { Repo: StepRepo } = await import("../../src/renderSteps/repo.js");
+const { DiskStorage } = await import("../../src/storage/disk.js");
+const { setStorage } = await import("../../src/storage/index.js");
+const { Repo: TemplateRepo } = await import("../../src/templates/repo.js");
+const { FakeProvider } = await import("../../src/video/fake.js");
+const { setProvider } = await import("../../src/video/index.js");
+
+useMongo();
+
+let dir: string;
+const rendersQ: RendersJob[] = [];
+const finalizeQ: FinalizeJob[] = [];
+const userId = new Types.ObjectId();
+
+/** The error `execFile` gives when the process exited, never started, or was killed. */
+function execError(fields: { code: string | number | null; signal: string | null }): Error {
+  return Object.assign(new Error("Command failed: ffmpeg"), fields);
+}
+
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), "creator-overlay-fail-"));
+  execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=gray:s=180x320:d=3:r=30",
+    "-pix_fmt",
+    "yuv420p",
+    join(dir, "output.mp4"),
+  ]);
+  execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=white:s=400x200",
+    "-frames:v",
+    "1",
+    join(dir, "sheet.png"),
+  ]);
+});
+
+beforeEach(() => {
+  exportFailure = null;
+  posterFailure = null;
+  rmSync(join(dir, "storage"), { recursive: true, force: true });
+  setStorage(new DiskStorage(join(dir, "storage")));
+  const fake = new FakeProvider();
+  fake.outputUrl = pathToFileURL(join(dir, "output.mp4")).href;
+  fake.sheetUrl = pathToFileURL(join(dir, "sheet.png")).href;
+  setProvider(fake);
+  rendersQ.length = 0;
+  finalizeQ.length = 0;
+  setQueuesForTest(
+    { add: async (_n, payload) => rendersQ.push(payload) },
+    { add: async (_n, payload) => finalizeQ.push(payload) }
+  );
+});
+
+afterAll(() => {
+  setProvider(null);
+  setStorage(null);
+  setQueuesForTest(null, null);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function makeTemplate() {
+  return TemplateRepo.create({
+    slug: "santa",
+    title: "Santa",
+    version: 1,
+    occasions: ["christmas"],
+    sourceVideoKey: "templates/santa/source.mp4",
+    previewKey: "templates/santa/preview.mp4",
+    status: "live",
+    costCredits: 10,
+    durationSeconds: 3,
+    resolution: "720p",
+    aspectRatio: "9:16",
+    seed: 42,
+    audio: true,
+    fieldSchema: [
+      {
+        key: "name",
+        label: "Name",
+        kind: "overlay",
+        inputType: "text",
+        maxLength: 40,
+        required: true,
+      },
+    ],
+    pipeline: [
+      { type: "edit", promptTemplate: "Edit Video 1: the man is replaced by {{face:0}}." },
+      {
+        type: "ffmpeg",
+        overlayDefaults: {
+          lineFields: ["name"],
+          font: "playfair",
+          color: "#F5E6C8",
+          position: "lower-third",
+          showAt: 1,
+        },
+      },
+    ],
+  });
+}
+
+/** A character whose sheet job has run to completion. */
+async function makeReadyCharacter() {
+  const assetIds: Types.ObjectId[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const asset = await AssetRepo.create({ userId, storageKey: `uploads/${userId}/p${i}.jpg` });
+    await AssetRepo.setModeration(asset._id, "ok");
+    assetIds.push(asset._id);
+  }
+  const { character, job } = await CharacterManager.create(userId, {
+    label: "Me",
+    assetIds,
+    consentVersion: characterConsent.version,
+  });
+  await Manager.runNextStep(job._id);
+  const [step] = await StepRepo.listByJob(job._id);
+  if (!step) throw new Error("no sheet step");
+  await Manager.collectStep(step._id);
+  await Manager.runNextStep(job._id);
+  return character;
+}
+
+/** A render job whose edit step is stored and whose ffmpeg step is handed to finalize. */
+async function ffmpegStepHandedOff() {
+  const template = await makeTemplate();
+  const character = await makeReadyCharacter();
+  const project = await ProjectManager.create(userId, {
+    templateId: template._id,
+    characterIds: [character._id],
+    fieldValues: { name: "Noam" },
+  });
+  await ProjectManager.requestRender(project._id, userId);
+  const [job] = await JobRepo.listByProject(project._id);
+  if (!job) throw new Error("no job");
+  const [edit, ffmpeg] = await StepRepo.listByJob(job._id);
+  if (!edit || !ffmpeg) throw new Error("no steps");
+  await Manager.runNextStep(job._id);
+  await Manager.collectStep(edit._id);
+  await Manager.runNextStep(job._id);
+  expect((await StepRepo.findById(ffmpeg._id)).status).toBe("submitted");
+  return { project, job, step: ffmpeg };
+}
+
+describe("ffmpeg failing on the overlay step", () => {
+  it("completes the project when the overlay runs", async () => {
+    const { project, job, step } = await ffmpegStepHandedOff();
+
+    await Manager.collectStep(step._id);
+    await Manager.runNextStep(job._id);
+
+    expect((await StepRepo.findById(step._id)).status).toBe("completed");
+    expect((await ProjectRepo.findById(project._id, userId)).status).toBe("complete");
+  });
+
+  it.each([
+    ["the export", "export"],
+    ["the poster frame", "poster"],
+  ])("fails at once as ffmpeg_error when ffmpeg exits with an error on %s", async (_, which) => {
+    const { project, job, step } = await ffmpegStepHandedOff();
+    const exited = execError({ code: 1, signal: null });
+    if (which === "export") exportFailure = exited;
+    else posterFailure = exited;
+
+    await Manager.collectStep(step._id);
+
+    const collected = await StepRepo.findById(step._id);
+    expect(collected.status).toBe("failed");
+    expect(collected.collectFailures).toBe(0);
+    const failed = await JobRepo.findById(job._id);
+    expect(failed.status).toBe("failed");
+    expect(failed.failureCode).toBe("ffmpeg_error");
+    expect(failed.failureDetail).toMatch(/^The overlay failed/);
+    const failedProject = await ProjectRepo.findById(project._id, userId);
+    expect(failedProject.status).toBe("failed");
+    expect(failedProject.failureCode).toBe("ffmpeg_error");
+  });
+
+  it.each([
+    ["was killed by the encode timeout", execError({ code: null, signal: "SIGKILL" })],
+    ["was stopped by a signal it caught (exit 255)", execError({ code: 255, signal: null })],
+    ["never started (ENOENT)", execError({ code: "ENOENT", signal: null })],
+  ])("leaves the claim held for a retry when ffmpeg %s", async (_, failure) => {
+    const { project, job, step } = await ffmpegStepHandedOff();
+    exportFailure = failure;
+
+    await expect(Manager.collectStep(step._id)).rejects.toBe(failure);
+
+    const held = await StepRepo.findById(step._id);
+    expect(held.status).toBe("collecting");
+    expect(held.collectFailures).toBe(0);
+    expect((await JobRepo.findById(job._id)).status).toBe("processing");
+    expect((await ProjectRepo.findById(project._id, userId)).status).toBe("rendering");
+  });
+});

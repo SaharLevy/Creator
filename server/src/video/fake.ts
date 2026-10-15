@@ -13,9 +13,10 @@ import {
 /**
  * An in-memory vendor for tests and dry runs. Every job completes on the
  * next `getStatus` call unless a test scripted otherwise with `willFail`,
- * `willRefuse`, `pendingCalls` (reports running) or `unreachableCalls`
- * (throws, as a network error would). `outputUrl` is whatever the test wants finalize to download
- * — a `file://` path to a fixture, usually. Webhook verification accepts a
+ * `willRefuse`, `pendingCalls` (still in the vendor's queue), `runningCalls`
+ * or `unreachableCalls` (throws, as a network error would). `outputUrl` is
+ * whatever the test wants finalize to download — a `file://` path to a
+ * fixture, usually. Webhook verification accepts a
  * body that says `{"request_id": "...", "status": "OK"}` and nothing else,
  * so a route test can post one by hand.
  */
@@ -33,6 +34,7 @@ export class FakeProvider implements VideoProvider {
   willFail: string | null = null;
   willRefuse = false;
   pendingCalls = 0;
+  runningCalls = 0;
   unreachableCalls = 0;
 
   async submitEdit(req: EditRequest): Promise<Submitted> {
@@ -54,6 +56,10 @@ export class FakeProvider implements VideoProvider {
     }
     if (this.pendingCalls > 0) {
       this.pendingCalls -= 1;
+      return { state: "pending" };
+    }
+    if (this.runningCalls > 0) {
+      this.runningCalls -= 1;
       return { state: "running" };
     }
     if (this.willRefuse) {
@@ -107,6 +113,8 @@ export class FakeProvider implements VideoProvider {
     this.willFail = null;
     this.willRefuse = false;
     this.pendingCalls = 0;
+    this.runningCalls = 0;
+    this.unreachableCalls = 0;
     this.outputDurationSeconds = null;
   }
 }

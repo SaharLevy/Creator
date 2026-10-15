@@ -1,12 +1,17 @@
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import type { OverlayPosition } from "@creator/shared";
+import { runMedia } from "./exec.js";
 
-const run = promisify(execFile);
+/**
+ * A 15-second 720p encode takes well under a minute, and one frame for the
+ * poster a second or two. Past these, ffmpeg is hung and is killed.
+ */
+const ENCODE_TIMEOUT_MS = 5 * 60 * 1000;
+const FRAME_TIMEOUT_MS = 60 * 1000;
 
 /**
  * Font names the overlay accepts, mapped to files in server/fonts/. A name
@@ -25,7 +30,7 @@ export interface OverlaySpec {
   line2: string;
   font: string;
   color: string;
-  position: "upper-third" | "centre" | "lower-third";
+  position: OverlayPosition;
   showAt: number;
 }
 
@@ -95,7 +100,7 @@ export async function renderExport(spec: ExportSpec): Promise<void> {
     spec.outPath
   );
   try {
-    await run("ffmpeg", args);
+    await runMedia("ffmpeg", args, ENCODE_TIMEOUT_MS);
   } finally {
     if (scratch !== null) await rm(scratch, { recursive: true, force: true });
   }
@@ -107,20 +112,24 @@ export async function posterFrame(
   outPath: string,
   atSeconds: number
 ): Promise<void> {
-  await run("ffmpeg", [
-    "-v",
-    "error",
-    "-y",
-    "-ss",
-    String(atSeconds),
-    "-i",
-    exportPath,
-    "-frames:v",
-    "1",
-    "-q:v",
-    "2",
-    outPath,
-  ]);
+  await runMedia(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      "-y",
+      "-ss",
+      String(atSeconds),
+      "-i",
+      exportPath,
+      "-frames:v",
+      "1",
+      "-q:v",
+      "2",
+      outPath,
+    ],
+    FRAME_TIMEOUT_MS
+  );
 }
 
 export function fontFileExists(font: string): boolean {

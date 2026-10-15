@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { runMedia } from "./exec.js";
 import { probeDimensions } from "./probe.js";
 
-const run = promisify(execFile);
+/** One crop of one frame. Past this, ffmpeg is hung and is killed. */
+const CROP_TIMEOUT_MS = 60 * 1000;
 
 /**
  * The panel order is the citation order: the edit prompt says "Image 1 is
@@ -11,6 +11,12 @@ const run = promisify(execFile);
  */
 export const SHEET_PANELS = ["face", "front", "side", "back"] as const;
 export type SheetPanel = (typeof SHEET_PANELS)[number];
+
+/** One sheet generation's files: the whole sheet, and its panels in `SHEET_PANELS` order. */
+export interface SheetKeys {
+  sheet: string;
+  panels: string[];
+}
 
 /** Fraction of each panel trimmed on every edge so the border lines stay out. */
 const INSET = 0.02;
@@ -36,18 +42,22 @@ export async function splitSheet(sheetPath: string, outDir: string): Promise<str
   for (const [index, panel] of SHEET_PANELS.entries()) {
     const out = `${outDir}/${panel}.png`;
     const x = index * panelWidth + insetX;
-    await run("ffmpeg", [
-      "-v",
-      "error",
-      "-y",
-      "-i",
-      sheetPath,
-      "-vf",
-      `crop=${cropWidth}:${cropHeight}:${x}:${insetY}`,
-      "-frames:v",
-      "1",
-      out,
-    ]);
+    await runMedia(
+      "ffmpeg",
+      [
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        sheetPath,
+        "-vf",
+        `crop=${cropWidth}:${cropHeight}:${x}:${insetY}`,
+        "-frames:v",
+        "1",
+        out,
+      ],
+      CROP_TIMEOUT_MS
+    );
     paths.push(out);
   }
   return paths;
@@ -59,10 +69,7 @@ export async function splitSheet(sheetPath: string, outDir: string): Promise<str
  * A generation's keys are fixed, so collecting the same sheet twice writes
  * the same files rather than new ones.
  */
-export function sheetStorageKeys(
-  characterId: string,
-  generation: number
-): { sheet: string; panels: string[] } {
+export function sheetStorageKeys(characterId: string, generation: number): SheetKeys {
   const prefix = `characters/${characterId}/g${generation}`;
   return {
     sheet: `${prefix}/sheet.png`,

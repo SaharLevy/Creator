@@ -2,20 +2,17 @@ import { errorCodeSchema, renderJobStatusSchema } from "@creator/shared";
 import type { Types } from "mongoose";
 import { NotFoundError } from "../utils/customErrors.js";
 import { RenderJob, SheetJob, VideoJob } from "./model.js";
-import type {
-  FailureCode,
-  JobTotals,
-  NewSheetJob,
-  NewVideoJob,
-  RenderJobDoc,
-  RenderJobStatus,
-  SheetJobDoc,
-  VideoJobDoc,
+import {
+  activeStatusSchema,
+  type FailureCode,
+  type JobTotals,
+  type NewSheetJob,
+  type NewVideoJob,
+  type RenderJobDoc,
+  type SheetJobDoc,
+  type TerminalFailure,
+  type VideoJobDoc,
 } from "./types.js";
-
-type TerminalFailure = Extract<RenderJobStatus, "failed" | "nsfw" | "canceled">;
-
-const ACTIVE = [renderJobStatusSchema.enum.queued, renderJobStatusSchema.enum.processing];
 
 /**
  * Jobs have no public routes, so lookups here are by id alone: the caller is
@@ -54,7 +51,7 @@ export class Repo {
 
   static markCompleted(id: Types.ObjectId, totals: JobTotals): Promise<RenderJobDoc | null> {
     return RenderJob.findOneAndUpdate<RenderJobDoc>(
-      { _id: id, status: { $in: ACTIVE } },
+      { _id: id, status: { $in: activeStatusSchema.options } },
       { ...totals, status: renderJobStatusSchema.enum.completed, finishedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
@@ -67,7 +64,7 @@ export class Repo {
     failureDetail: string | null
   ): Promise<RenderJobDoc | null> {
     return RenderJob.findOneAndUpdate<RenderJobDoc>(
-      { _id: id, status: { $in: ACTIVE } },
+      { _id: id, status: { $in: activeStatusSchema.options } },
       { status, failureCode, failureDetail, finishedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
@@ -80,18 +77,18 @@ export class Repo {
   /** Jobs the reconciler checks for a lost queue entry. */
   static listActiveBefore(before: Date): Promise<RenderJobDoc[]> {
     return RenderJob.find<RenderJobDoc>({
-      status: { $in: ACTIVE },
+      status: { $in: activeStatusSchema.options },
       createdAt: { $lte: before },
     }).exec();
   }
 
   static async hasActiveVideoJob(projectId: Types.ObjectId): Promise<boolean> {
-    const job = await VideoJob.exists({ projectId, status: { $in: ACTIVE } });
+    const job = await VideoJob.exists({ projectId, status: { $in: activeStatusSchema.options } });
     return job !== null;
   }
 
   static async hasActiveSheetJob(characterId: Types.ObjectId): Promise<boolean> {
-    const job = await SheetJob.exists({ characterId, status: { $in: ACTIVE } });
+    const job = await SheetJob.exists({ characterId, status: { $in: activeStatusSchema.options } });
     return job !== null;
   }
 }

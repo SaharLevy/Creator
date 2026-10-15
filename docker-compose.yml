@@ -78,7 +78,7 @@ services:
     build:
       context: .
       dockerfile: server/Dockerfile
-    command: sh -c "npm run -w @creator/shared build && npm run -w @creator/server dev:worker"
+    command: sh -c "npm run -w @creator/shared build && exec npm run -w @creator/server dev:worker"
     environment:
       <<: *server-env
     volumes:

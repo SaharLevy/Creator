@@ -47,7 +47,7 @@ export interface SheetRequest {
   photoUrls: string[];
   prompt: string;
   size: { width: number; height: number };
-  quality: "low" | "medium" | "high" | "xhigh" | "max";
+  quality: SheetQuality;
 }
 
 /**
@@ -64,18 +64,40 @@ export interface Submitted extends JobRef {
   estimatedCostUsd: number;
 }
 
+/**
+ * Where a vendor request stands, and what a finished one produced. Enums so
+ * code outside `video/` compares against `jobStateSchema.enum.done`, never a
+ * string; adapters inside `video/` may write the literals.
+ */
+export const jobStateSchema = z.enum(["pending", "running", "done", "failed"]);
+export type JobState = z.infer<typeof jobStateSchema>;
+export const resultKindSchema = z.enum(["video", "image"]);
+
+/** The image model's quality tiers; the price differs per tier. */
+export const sheetQualitySchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
+export type SheetQuality = z.infer<typeof sheetQualitySchema>;
+
+export interface VideoResult {
+  state: "done";
+  kind: "video";
+  url: string;
+  durationSeconds: number | null;
+  actualPrompt: string | null;
+  billableUnits: number | null;
+}
+
+export interface ImageResult {
+  state: "done";
+  kind: "image";
+  url: string;
+  billableUnits: number | null;
+}
+
 export type JobStatus =
   | { state: "pending" }
   | { state: "running" }
-  | {
-      state: "done";
-      kind: "video";
-      url: string;
-      durationSeconds: number | null;
-      actualPrompt: string | null;
-      billableUnits: number | null;
-    }
-  | { state: "done"; kind: "image"; url: string; billableUnits: number | null }
+  | VideoResult
+  | ImageResult
   | { state: "failed"; reason: string; refused: boolean; billable: boolean };
 
 /**

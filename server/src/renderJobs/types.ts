@@ -1,5 +1,6 @@
-import type { renderJobKindSchema } from "@creator/shared";
+import { type renderJobKindSchema, renderJobStatusSchema } from "@creator/shared";
 import type { HydratedDocument, InferRawDocTypeFromSchema, InferSchemaType } from "mongoose";
+import { z } from "zod";
 import type { renderJobSchema, sheetJobSchema, videoJobSchema } from "./model.js";
 
 export type {
@@ -32,4 +33,35 @@ export type NewVideoJob = NewJobBase &
 export interface JobTotals {
   billableUnits: number | null;
   estimatedCostUsd: number | null;
+}
+
+/**
+ * What the webhook did with a delivery. Every one is answered 200: `unknown`
+ * names a request we never made, `ignored` a step that already moved on.
+ */
+export const webhookOutcomeSchema = z.enum(["enqueued", "ignored", "unknown"]);
+export type WebhookOutcome = z.infer<typeof webhookOutcomeSchema>;
+
+/**
+ * What the reconciler does with a submitted step past the vendor timeout:
+ * `poll` hands it to collect, `wait` leaves it for the next sweep,
+ * `timedOut` means it was failed.
+ */
+export const expiryOutcomeSchema = z.enum(["poll", "wait", "timedOut"]);
+export type ExpiryOutcome = z.infer<typeof expiryOutcomeSchema>;
+
+/** The statuses a job can still move from. The one definition of "active". */
+export const activeStatusSchema = renderJobStatusSchema.extract(["queued", "processing"]);
+
+/** The statuses a failed job can end in. `extract` refuses a name that isn't a status. */
+export const terminalFailureSchema = renderJobStatusSchema.extract(["failed", "nsfw", "canceled"]);
+export type TerminalFailure = z.infer<typeof terminalFailureSchema>;
+
+/** One reconciler sweep's counts, for the worker's log line. */
+export interface ReconcileResult {
+  polled: number;
+  timedOut: number;
+  requeued: number;
+  stalled: number;
+  released: number;
 }

@@ -83,6 +83,15 @@ Rules marked **[lint]** are enforced by a Biome plugin in `biome/`, so
 - **A type is defined once and used in every layer.** Repo input types live in
   the slice's `types.ts` (or in `shared/` if the API also uses them). Don't
   rebuild them inline with `Omit<...>` in each method signature.
+- **No inline literal unions [partly lint: enum comparisons].** A set of
+  values used by more than one function, or compared against, is a named
+  `z.enum` (`webhookOutcomeSchema`, `expiryOutcomeSchema`) and compared as
+  `webhookOutcomeSchema.enum.ignored`. A type another module already owns is
+  imported, never re-typed: `JobStatus` from `video/`, not
+  `Awaited<ReturnType<...>>`; `OverlayConfig` from projects, not
+  `Omit<OverlaySpec, ...>`. A subset of an enum is `schema.extract([...])`,
+  which refuses a name that isn't a member, not `Extract<T, "...">`, which
+  quietly yields `never`.
 - **Schema defaults are the only source of initial values.** If the Mongoose
   schema defaults a field, the manager doesn't set it on create. Make the field
   optional in the create type instead.

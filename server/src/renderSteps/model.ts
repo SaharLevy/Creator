@@ -25,6 +25,7 @@ export const renderStepStatusSchema = z.enum([
   "completed",
   "failed",
 ]);
+export const claimStatusSchema = renderStepStatusSchema.extract(["submitting", "collecting"]);
 
 /**
  * One row per pipeline step of a job. It exists so the webhook has somewhere
@@ -37,7 +38,13 @@ export const renderStepStatusSchema = z.enum([
  * has no default on purpose: the sparse unique index skips a missing field
  * but treats an explicit null as a value, and two nulls collide.
  * `claimedAt` is when the current claim was taken; the reconciler reads it
- * to find claims a crashed worker left behind.
+ * to find claims a crashed worker left behind. `collectFailures` counts
+ * collects that failed or died (a crashed worker counts); each one releases
+ * the step to be collected again, and the job fails only when they run out.
+ * `deliveredAt` is when the vendor first reported the result done. It is
+ * the one fact that says we were billed and the result exists: a delivered
+ * step is never timed out, and failing it is ours (`collect_failed`), not
+ * the vendor's.
  */
 const renderStepSchema = new Schema(
   {
@@ -59,6 +66,8 @@ const renderStepSchema = new Schema(
     billableUnits: { type: Number, default: null },
     error: { type: String, default: null },
     claimedAt: { type: Date, default: null },
+    collectFailures: { type: Number, default: 0 },
+    deliveredAt: { type: Date, default: null },
     submittedAt: { type: Date, default: null },
     finishedAt: { type: Date, default: null },
   },

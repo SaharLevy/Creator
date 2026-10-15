@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { characterConsent } from "@creator/shared";
+import { jest } from "@jest/globals";
 import { Types } from "mongoose";
 import { Repo as AssetRepo } from "../../src/assets/repo.js";
 import { Manager as CharacterManager } from "../../src/characters/manager.js";
@@ -144,6 +145,100 @@ describe("duplicate deliveries", () => {
     expect(collected.status).toBe("completed");
     expect(rendersQ).toHaveLength(1);
   });
+
+  it("ignores a webhook for a delivered step waiting out a collect backoff", async () => {
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await RenderStep.updateOne({ _id: step._id }, { collectFailures: 1, deliveredAt: new Date() });
+    const { vendorRequestId } = await StepRepo.findById(step._id);
+    if (vendorRequestId == null) throw new Error("not submitted");
+
+    expect(await Manager.onWebhook({ providerJobId: vendorRequestId, ok: true, error: null })).toBe(
+      "ignored"
+    );
+    expect(finalizeQ).toHaveLength(0);
+  });
+});
+
+describe("a job left active after its step failed", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  /** Submitted, then its step failed `minutesAgo`, with the job left processing. */
+  async function jobWithFailedStep(now: Date, minutesAgo: number) {
+    const queued = await queuedSheetJob();
+    await Manager.runNextStep(queued.job._id);
+    await StepRepo.markFailed(await StepRepo.findById(queued.step._id), "storing failed");
+    await RenderStep.updateOne(
+      { _id: queued.step._id },
+      { finishedAt: new Date(now.getTime() - minutesAgo * MINUTE) }
+    );
+    await ageJob(queued.job._id, 30 * MINUTE, now);
+    return queued;
+  }
+
+  it("fails it as stalled and deletes the sheet once a storage outage ends", async () => {
+    const { character, job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    const keys = sheetStorageKeys(character._id.toString(), 1);
+    const putFile = storage.putFile.bind(storage);
+    jest.spyOn(storage, "putFile").mockImplementation(async (key, path, type) => {
+      if (key !== keys.sheet) throw new Error("storage down");
+      await putFile(key, path, type);
+    });
+    jest.spyOn(storage, "delete").mockRejectedValue(new Error("storage down"));
+
+    for (let i = 0; i < 2; i += 1) await Manager.collectStep(step._id);
+    await expect(Manager.collectStep(step._id)).rejects.toThrow("storage down");
+    expect((await StepRepo.findById(step._id)).status).toBe("failed");
+    expect((await JobRepo.findById(job._id)).status).toBe("processing");
+    expect(await storage.exists(keys.sheet)).toBe(true);
+
+    jest.restoreAllMocks();
+    const now = new Date();
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { finishedAt: new Date(now.getTime() - 6 * MINUTE) }
+    );
+    await ageJob(job._id, 30 * MINUTE, now);
+
+    expect(await Manager.reconcile(now)).toMatchObject({ stalled: 1 });
+    const failed = await JobRepo.findById(job._id);
+    expect(failed.status).toBe("failed");
+    expect(failed.failureCode).toBe("stalled");
+    expect(failed.failureDetail).toContain("storing failed: storage down");
+    expect((await CharacterRepo.findById(character._id, userId)).status).toBe("failed");
+    expect(await storage.exists(keys.sheet)).toBe(false);
+  });
+
+  it("leaves it alone while the step failed less than five minutes ago", async () => {
+    const now = new Date();
+    const { character, job } = await jobWithFailedStep(now, 4);
+
+    expect(await Manager.reconcile(now)).toMatchObject({ stalled: 0, requeued: 0 });
+    expect((await JobRepo.findById(job._id)).status).toBe("processing");
+    expect((await CharacterRepo.findById(character._id, userId)).status).toBe("pending");
+  });
+
+  it("repairs the rest of the sweep when one job's repair throws, and that one next time", async () => {
+    const now = new Date();
+    const first = await jobWithFailedStep(now, 6);
+    const second = await jobWithFailedStep(now, 6);
+    const jobIds = [first.job._id, second.job._id];
+    jest.spyOn(storage, "delete").mockRejectedValueOnce(new Error("storage down"));
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await Manager.reconcile(now)).toMatchObject({ stalled: 1 });
+    const statuses = await Promise.all(
+      jobIds.map(async (id) => (await JobRepo.findById(id)).status)
+    );
+    expect(statuses).toEqual(expect.arrayContaining(["failed", "processing"]));
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("[reconcile]"));
+
+    expect(await Manager.reconcile(now)).toMatchObject({ stalled: 1 });
+    for (const id of jobIds) expect((await JobRepo.findById(id)).failureCode).toBe("stalled");
+  });
 });
 
 describe("reconcile", () => {
@@ -178,8 +273,106 @@ describe("reconcile", () => {
     );
 
     expect(await Manager.reconcile(now)).toMatchObject({ released: 1, stalled: 0 });
-    expect((await StepRepo.findById(step._id)).status).toBe("submitted");
+    const released = await StepRepo.findById(step._id);
+    expect(released.status).toBe("submitted");
+    expect(released.collectFailures).toBe(1);
     expect((await JobRepo.findById(job._id)).status).toBe("processing");
+  });
+
+  it("waits out the backoff before collecting a delivered step again", async () => {
+    const now = new Date();
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await RenderStep.updateOne(
+      { _id: step._id },
+      {
+        collectFailures: 1,
+        deliveredAt: new Date(now.getTime() - 5 * MINUTE),
+        submittedAt: new Date(now.getTime() - 3 * MINUTE),
+        claimedAt: new Date(now.getTime() - 5 * MINUTE),
+      }
+    );
+    expect(await Manager.reconcile(now)).toMatchObject({ polled: 0 });
+
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { claimedAt: new Date(now.getTime() - 11 * MINUTE) }
+    );
+    expect(await Manager.reconcile(now)).toMatchObject({ polled: 1 });
+  });
+
+  it("polls an undelivered step again at once after a worker died collecting it", async () => {
+    const now = new Date();
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await RenderStep.updateOne(
+      { _id: step._id },
+      {
+        collectFailures: 1,
+        submittedAt: new Date(now.getTime() - 3 * MINUTE),
+        claimedAt: new Date(now.getTime() - 1 * MINUTE),
+      }
+    );
+    expect(await Manager.reconcile(now)).toMatchObject({ polled: 1 });
+  });
+
+  it("never times out a step whose result the vendor already delivered", async () => {
+    const now = new Date();
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await RenderStep.updateOne(
+      { _id: step._id },
+      {
+        collectFailures: 1,
+        deliveredAt: new Date(now.getTime() - 40 * MINUTE),
+        submittedAt: new Date(now.getTime() - 70 * MINUTE),
+        claimedAt: new Date(now.getTime() - 30 * MINUTE),
+      }
+    );
+    fake.unreachableCalls = 5;
+
+    expect(await Manager.reconcile(now)).toMatchObject({ polled: 1, timedOut: 0 });
+    expect((await JobRepo.findById(job._id)).status).toBe("processing");
+  });
+
+  it("still times out a running render whose polls kept crashing", async () => {
+    const now = new Date();
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await RenderStep.updateOne(
+      { _id: step._id },
+      {
+        collectFailures: 1,
+        submittedAt: new Date(now.getTime() - 81 * MINUTE),
+        claimedAt: new Date(now.getTime() - 15 * MINUTE),
+      }
+    );
+    fake.runningCalls = 1;
+
+    expect(await Manager.reconcile(now)).toMatchObject({ polled: 0, timedOut: 1 });
+    expect((await JobRepo.findById(job._id)).failureCode).toBe("vendor_timeout");
+  });
+
+  it("gives up as stalled when workers kept dying before the vendor delivered", async () => {
+    const { character, job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await RenderStep.updateOne({ _id: step._id }, { collectFailures: 3 });
+
+    await Manager.collectStep(step._id);
+
+    expect((await StepRepo.findById(step._id)).status).toBe("failed");
+    expect((await JobRepo.findById(job._id)).failureCode).toBe("stalled");
+    expect((await CharacterRepo.findById(character._id, userId)).status).toBe("failed");
+  });
+
+  it("gives up as collect_failed when collects kept dying after the vendor delivered", async () => {
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await RenderStep.updateOne({ _id: step._id }, { collectFailures: 3, deliveredAt: new Date() });
+
+    await Manager.collectStep(step._id);
+
+    expect((await JobRepo.findById(job._id)).failureCode).toBe("collect_failed");
   });
 
   it("enqueues a job again when its queued first step lost its queue entry", async () => {
@@ -207,8 +400,9 @@ describe("reconcile", () => {
     const now = new Date();
     const { job, step } = await queuedSheetJob();
     await Manager.runNextStep(job._id);
-    await StepRepo.claimForCollect(step._id);
-    await StepRepo.markCompleted(step._id, { artifactKey: "k" });
+    const claimed = await StepRepo.claimForCollect(step._id);
+    if (!claimed) throw new Error("not claimed");
+    await StepRepo.markCompleted(claimed, { artifactKey: "k" });
     await RenderStep.updateOne(
       { _id: step._id },
       { finishedAt: new Date(now.getTime() - 40 * MINUTE) }
@@ -235,7 +429,41 @@ describe("reconcile", () => {
     expect((await JobRepo.findById(job._id)).status).toBe("processing");
   });
 
-  it("times out a render the vendor still reports as running", async () => {
+  it("doesn't count time a running render may have spent in the vendor's queue", async () => {
+    const now = new Date();
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { submittedAt: new Date(now.getTime() - 79 * MINUTE) }
+    );
+    fake.runningCalls = 1;
+
+    expect(await Manager.reconcile(now)).toMatchObject({ polled: 0, timedOut: 0 });
+    expect((await StepRepo.findById(step._id)).status).toBe("submitted");
+  });
+
+  it("times out a render still queued at the vendor after an hour", async () => {
+    const now = new Date();
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { submittedAt: new Date(now.getTime() - 59 * MINUTE) }
+    );
+    fake.pendingCalls = 1;
+    expect(await Manager.reconcile(now)).toMatchObject({ polled: 0, timedOut: 0 });
+
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { submittedAt: new Date(now.getTime() - 61 * MINUTE) }
+    );
+    fake.pendingCalls = 1;
+    expect(await Manager.reconcile(now)).toMatchObject({ polled: 0, timedOut: 1 });
+    expect((await JobRepo.findById(job._id)).failureCode).toBe("vendor_timeout");
+  });
+
+  it("polls a step submitted on a vendor since switched, so collect fails it with the reason", async () => {
     const now = new Date();
     const { job, step } = await queuedSheetJob();
     await Manager.runNextStep(job._id);
@@ -243,14 +471,35 @@ describe("reconcile", () => {
       { _id: step._id },
       { submittedAt: new Date(now.getTime() - 25 * MINUTE) }
     );
-    fake.pendingCalls = 1;
+    const other = new FakeProvider();
+    Object.defineProperty(other, "name", { value: "other-vendor" });
+    setProvider(other);
+
+    expect(await Manager.reconcile(now)).toMatchObject({ polled: 1, timedOut: 0 });
+    await Manager.collectStep(step._id);
+    const failed = await JobRepo.findById(job._id);
+    expect(failed.failureCode).toBe("vendor_failed");
+    expect(failed.failureDetail).toBe(
+      "Submitted on fake, but the current provider is other-vendor"
+    );
+  });
+
+  it("times out a render the vendor still reports as running", async () => {
+    const now = new Date();
+    const { job, step } = await queuedSheetJob();
+    await Manager.runNextStep(job._id);
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { submittedAt: new Date(now.getTime() - 81 * MINUTE) }
+    );
+    fake.runningCalls = 1;
 
     expect(await Manager.reconcile(now)).toMatchObject({ polled: 0, timedOut: 1 });
     expect((await StepRepo.findById(step._id)).status).toBe("failed");
     expect((await JobRepo.findById(job._id)).failureCode).toBe("vendor_timeout");
   });
 
-  it("gives a render it can't get a status for until the longer queue limit", async () => {
+  it("gives a render it can't get a status for six hours before timing it out", async () => {
     const now = new Date();
     const { job, step } = await queuedSheetJob();
     await Manager.runNextStep(job._id);
@@ -265,6 +514,13 @@ describe("reconcile", () => {
     await RenderStep.updateOne(
       { _id: step._id },
       { submittedAt: new Date(now.getTime() - 61 * MINUTE) }
+    );
+    fake.unreachableCalls = 1;
+    expect(await Manager.reconcile(now)).toMatchObject({ timedOut: 0 });
+
+    await RenderStep.updateOne(
+      { _id: step._id },
+      { submittedAt: new Date(now.getTime() - 361 * MINUTE) }
     );
     fake.unreachableCalls = 1;
     expect(await Manager.reconcile(now)).toMatchObject({ timedOut: 1 });

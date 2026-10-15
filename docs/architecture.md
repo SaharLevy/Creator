@@ -149,7 +149,7 @@ It began as a moderation workaround: Seedance refused any photoreal human in any
 
 **What it is**
 
-One `openai/gpt-image-2.5/flare/edit` call with the user's photos and `server/scripts/prompts/sheet-wan.txt`: four panels in a row — face close-up, front, left side, back — no labels, plain white, at 3840×2160 so each panel is 960×2160 and the face panel is the only full-resolution face the video model ever sees. FFmpeg crops the four panels apart with a 2% inset (`sheet-split` in the spike); the four PNGs are `sheetKeys[0..3]`. Wan reads four separate references better than one grid.
+One `openai/gpt-image-2.5/flare/edit` call with the user's photos and `server/prompts/sheet.txt` (a copy of the spike's `sheet-wan.txt`, the last layout tested): four panels in a row — face close-up, front, left side, back — no labels, plain white, at 3840×2160 so each panel is 960×2160 and the face panel is the only full-resolution face the video model ever sees. FFmpeg crops the four panels apart with a 2% inset (`sheet-split` in the spike); the four PNGs are `sheetKeys[0..3]`. Wan reads four separate references better than one grid.
 
 **It is a second paid call.** Photos → image model → sheet, at character creation, once. About $0.14 at `high`. Every render afterwards reuses it. That means `renderJobs` carries a `kind`, because a sheet job and a render job cost different amounts and fail in different ways.
 
@@ -231,6 +231,9 @@ Only two of these come from the vendor. The rest are yours, and they're the ones
 'vendor_timeout'        never came back, sweeper caught it — your fault, refund
 'asset_missing'         a photo was deleted mid-render
 'ffmpeg_error'          the overlay step broke — nothing to do with the vendor
+'collect_failed'        the vendor delivered and billed, then storing the
+                        result (download, storage) failed on
+                        three collects in a row. Ours, and paid for.
 'insufficient_credits'  lost a race on deduction
 'duration_mismatch'     output length != the template's authored length,
                         so every overlay timing is wrong. Caught by an
@@ -268,8 +271,10 @@ If either stops being true, this collapses into the job. It isn't load-bearing t
 | artifactKey | Storage key of the output | What the next step eats. Its presence is also how you know the step genuinely finished. |
 | estimatedCostUsd / billableUnits | Vendor's quote at submit / what it billed | Summed onto the job when it completes. |
 | error | Why it failed | For debugging. |
-| submittedAt | Timestamp | The reconciler's input: a step quiet for two minutes is polled, one quiet for twenty fails as `vendor_timeout`. |
+| submittedAt | Timestamp | The reconciler's input: a step quiet for two minutes is polled. Past twenty the vendor is asked first. One still in its queue fails as `vendor_timeout` after an hour; one running gets that hour plus twenty minutes, since we can't tell how long it queued first; one whose status can't be read at all gets six hours, because it may be done and billed. |
 | claimedAt | Timestamp | When the current claim was taken. A `submitting` claim five minutes old means the worker died mid-call: failed as `stalled`, never resubmitted. A `collecting` claim ten minutes old is released and collected again, because collecting is free. |
+| collectFailures | 0, 1, 2… | Collects that failed on our side: download, storage, a database error, ffmpeg that never started or was stopped, or a worker that died mid-collect. Each one releases the step to be collected again; a delivered one waits 10 minutes times the failures so far, counted from when the failed collect began, so a short storage outage never throws away a paid result. An overlay step is retried the same way unless ffmpeg itself rejected the input, which fails at once as `ffmpeg_error`. The third fails the job as `collect_failed` (`ffmpeg_error` for an overlay step) and deletes any half-written sheet generation. A status read that fails is not counted. A file the vendor sent that ffprobe or the sheet split rejects fails at once as `vendor_failed`. If workers kept dying before the vendor ever said done, giving up is `stalled` (full refund) instead. |
+| deliveredAt | Timestamp or null | When the vendor first reported the result done: the fact that we were billed and the result exists. A delivered step is never timed out. Running out of collects on it, or still not having stored it six hours later (the vendor's status API down that long), is `collect_failed` (ours, partial refund), not `stalled`. |
 
 ### `creditLedger`
 
@@ -299,7 +304,7 @@ await CreditLedger.insertOne({ userId, delta: -cost, reason: 'render', jobId });
 
 The filter and the update happen together, so the second request finds nothing matching and gets null.
 
-**Reserve, then capture or release.** The vendors return an estimate at submit, not a final charge, and none of the shortlisted ones bill for a failed or content-rejected job. So the sequence is: deduct before queueing, then on a terminal state either let it stand or write a compensating `+` row. Refund on `vendor_failed`, `nsfw`, `vendor_timeout` and `duration_mismatch`. On `ffmpeg_error` the paid call already succeeded, so refund the difference rather than the whole amount — that is the case `renderSteps` exists for.
+**Reserve, then capture or release.** The vendors return an estimate at submit, not a final charge, and none of the shortlisted ones bill for a failed or content-rejected job. So the sequence is: deduct before queueing, then on a terminal state either let it stand or write a compensating `+` row. Refund on `vendor_failed`, `nsfw`, `vendor_timeout` and `duration_mismatch`. On `ffmpeg_error` and `collect_failed` the paid call already succeeded, so refund the difference rather than the whole amount — that is the case `renderSteps` exists for.
 
 ## The vendor boundary
 

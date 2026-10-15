@@ -14,6 +14,14 @@ export class Repo {
       .exec();
   }
 
+  /**
+   * Worker-side, by the ids a sheet job carries. `null` is normal: the user
+   * can delete the character while its sheet is still rendering.
+   */
+  static findForJob(id: Types.ObjectId, userId: Types.ObjectId): Promise<CharacterDoc | null> {
+    return Character.findOne({ _id: id, userId, deletedAt: null }).exec();
+  }
+
   /** All of them or an error. Duplicates are dropped before counting. */
   static async findManyOwned(
     ids: Types.ObjectId[],

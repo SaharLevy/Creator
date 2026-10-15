@@ -3,7 +3,12 @@ import { FalProvider } from "./fal.js";
 import { providerNameSchema, type VideoProvider } from "./provider.js";
 
 export type * from "./provider.js";
-export { providerNameSchema } from "./provider.js";
+export {
+  jobStateSchema,
+  providerNameSchema,
+  resultKindSchema,
+  sheetQualitySchema,
+} from "./provider.js";
 
 /**
  * The one instance the rest of the app talks to. `VIDEO_PROVIDER` names the
