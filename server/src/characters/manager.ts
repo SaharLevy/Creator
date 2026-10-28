@@ -6,7 +6,6 @@ import { sheetStorageKeys } from "../media/sheetSplit.js";
 import { Manager as RenderJobManager } from "../renderJobs/manager.js";
 import { Repo as RenderJobRepo } from "../renderJobs/repo.js";
 import type { SheetJobDoc } from "../renderJobs/types.js";
-import { getStorage } from "../storage/index.js";
 import { BadRequestError, ConflictError } from "../utils/customErrors.js";
 import type { PaginationQuery } from "../utils/validators.js";
 import { Repo } from "./repo.js";
@@ -112,11 +111,10 @@ export class Manager {
    */
   static async purgeDeleted(now = new Date()): Promise<number> {
     const expired = await Repo.listDeletedBefore(new Date(now.getTime() - RETENTION_MS));
-    const storage = getStorage();
     for (const character of expired) {
       for (let generation = 1; generation <= character.generation; generation += 1) {
         const keys = sheetStorageKeys(character._id.toString(), generation);
-        await Promise.all([keys.sheet, ...keys.panels].map((key) => storage.delete(key)));
+        await RenderJobManager.deleteSheetFiles(keys);
       }
       await Repo.purge(character._id);
     }

@@ -1,3 +1,4 @@
+import type { ObjectIdString } from "@creator/shared";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 
@@ -17,11 +18,11 @@ export const QUEUE_RENDERS = "renders";
 export const QUEUE_FINALIZE = "finalize";
 
 export interface RendersJob {
-  jobId: string;
+  jobId: ObjectIdString;
 }
 
 export interface FinalizeJob {
-  stepId: string;
+  stepId: ObjectIdString;
 }
 
 /**
@@ -51,24 +52,9 @@ export function redisConnection(): Redis {
   return connection;
 }
 
-export function rendersQueue(): Queue<RendersJob> {
-  if (renders === null) {
-    renders = new Queue<RendersJob>(QUEUE_RENDERS, {
-      connection: redisConnection(),
-      defaultJobOptions: JOB_OPTIONS,
-    });
-  }
-  return renders;
-}
-
-export function finalizeQueue(): Queue<FinalizeJob> {
-  if (finalize === null) {
-    finalize = new Queue<FinalizeJob>(QUEUE_FINALIZE, {
-      connection: redisConnection(),
-      defaultJobOptions: JOB_OPTIONS,
-    });
-  }
-  return finalize;
+/** Created on first use, so importing this file never opens a Redis connection. */
+function newQueue<T>(name: string): Queue<T> {
+  return new Queue<T>(name, { connection: redisConnection(), defaultJobOptions: JOB_OPTIONS });
 }
 
 /**
@@ -83,11 +69,15 @@ let rendersOverride: Enqueuer<RendersJob> | null = null;
 let finalizeOverride: Enqueuer<FinalizeJob> | null = null;
 
 export function enqueueRender(payload: RendersJob): Promise<unknown> {
-  return (rendersOverride ?? rendersQueue()).add("run", payload);
+  if (rendersOverride) return rendersOverride.add("run", payload);
+  renders ??= newQueue<RendersJob>(QUEUE_RENDERS);
+  return renders.add("run", payload);
 }
 
 export function enqueueFinalize(payload: FinalizeJob): Promise<unknown> {
-  return (finalizeOverride ?? finalizeQueue()).add("collect", payload);
+  if (finalizeOverride) return finalizeOverride.add("collect", payload);
+  finalize ??= newQueue<FinalizeJob>(QUEUE_FINALIZE);
+  return finalize.add("collect", payload);
 }
 
 export function setQueuesForTest(
@@ -96,13 +86,4 @@ export function setQueuesForTest(
 ): void {
   rendersOverride = r;
   finalizeOverride = f;
-}
-
-export async function closeQueues(): Promise<void> {
-  await renders?.close();
-  await finalize?.close();
-  await connection?.quit();
-  renders = null;
-  finalize = null;
-  connection = null;
 }

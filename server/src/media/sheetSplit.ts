@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { runMedia } from "./exec.js";
 import { probeDimensions } from "./probe.js";
 
@@ -9,10 +10,9 @@ const CROP_TIMEOUT_MS = 60 * 1000;
  * the face, Image 2-4 are the same man from the front, the side and the
  * back", and `characters.sheetKeys[]` is stored in this order.
  */
-export const SHEET_PANELS = ["face", "front", "side", "back"] as const;
-export type SheetPanel = (typeof SHEET_PANELS)[number];
+export const sheetPanelSchema = z.enum(["face", "front", "side", "back"]);
 
-/** One sheet generation's files: the whole sheet, and its panels in `SHEET_PANELS` order. */
+/** One sheet generation's files: the whole sheet, and its panels in `sheetPanelSchema` order. */
 export interface SheetKeys {
   sheet: string;
   panels: string[];
@@ -28,18 +28,21 @@ const INSET = 0.02;
  * side is a worse reference than no face at all, so a sheet with uneven
  * panels is regenerated rather than split cleverly.
  *
- * Writes `<outDir>/<panel>.png` and returns the paths in SHEET_PANELS order.
+ * Writes `<outDir>/<panel>.png` and returns the paths in `sheetPanelSchema`
+ * order. The crops run one at a time: in parallel, one failing would leave
+ * the others holding the sheet open while the caller deletes it.
  */
 export async function splitSheet(sheetPath: string, outDir: string): Promise<string[]> {
+  const panels = sheetPanelSchema.options;
   const { width, height } = await probeDimensions(sheetPath);
-  const panelWidth = Math.floor(width / SHEET_PANELS.length);
+  const panelWidth = Math.floor(width / panels.length);
   const insetX = Math.round(panelWidth * INSET);
   const insetY = Math.round(height * INSET);
   const cropWidth = panelWidth - 2 * insetX;
   const cropHeight = height - 2 * insetY;
 
   const paths: string[] = [];
-  for (const [index, panel] of SHEET_PANELS.entries()) {
+  for (const [index, panel] of panels.entries()) {
     const out = `${outDir}/${panel}.png`;
     const x = index * panelWidth + insetX;
     await runMedia(
@@ -73,6 +76,6 @@ export function sheetStorageKeys(characterId: string, generation: number): Sheet
   const prefix = `characters/${characterId}/g${generation}`;
   return {
     sheet: `${prefix}/sheet.png`,
-    panels: SHEET_PANELS.map((panel) => `${prefix}/${panel}.png`),
+    panels: sheetPanelSchema.options.map((panel) => `${prefix}/${panel}.png`),
   };
 }

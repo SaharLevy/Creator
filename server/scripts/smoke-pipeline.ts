@@ -28,6 +28,7 @@ import { Repo as StepRepo } from "../src/renderSteps/repo.js";
 import { DiskStorage } from "../src/storage/disk.js";
 import { setStorage } from "../src/storage/index.js";
 import { Repo as TemplateRepo } from "../src/templates/repo.js";
+import { toIdString } from "../src/utils/ids.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
@@ -69,7 +70,7 @@ async function untilJobDone(jobId: Types.ObjectId): Promise<void> {
     if (waiting !== undefined) {
       console.log(`  waiting on vendor (${waiting.type}, ${waiting.vendorRequestId}) …`);
       await new Promise((r) => setTimeout(r, POLL_MS));
-      finalizeQ.push({ stepId: waiting._id.toString() });
+      finalizeQ.push({ stepId: toIdString(waiting._id) });
     } else if (rendersQ.length === 0 && finalizeQ.length === 0) {
       throw new Error(`Job ${jobId} is ${job.status} with nothing queued — stuck`);
     }

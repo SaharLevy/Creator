@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+﻿import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +24,6 @@ jest.unstable_mockModule("../../src/media/probe.js", () => ({
     return { width: 400, height: 200 };
   },
   probeDuration: async () => 3,
-  probeFps: async () => 30,
 }));
 
 const { Repo: AssetRepo } = await import("../../src/assets/repo.js");

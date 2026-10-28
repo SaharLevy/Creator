@@ -76,11 +76,7 @@ export class Repo {
   /** The vendor is not done yet, so the step goes back to waiting. */
   static releaseCollect(claim: SeenStep): Promise<RenderStepDoc | null> {
     return RenderStep.findOneAndUpdate(
-      {
-        _id: claim._id,
-        status: renderStepStatusSchema.enum.collecting,
-        claimedAt: claim.claimedAt ?? null,
-      },
+      heldBy(claim),
       { status: renderStepStatusSchema.enum.submitted },
       { returnDocument: "after" }
     ).exec();
@@ -92,12 +88,7 @@ export class Repo {
    */
   static markDelivered(claim: SeenStep): Promise<RenderStepDoc | null> {
     return RenderStep.findOneAndUpdate(
-      {
-        _id: claim._id,
-        status: renderStepStatusSchema.enum.collecting,
-        claimedAt: claim.claimedAt ?? null,
-        deliveredAt: null,
-      },
+      { ...heldBy(claim), deliveredAt: null },
       { deliveredAt: new Date() },
       { returnDocument: "after" }
     ).exec();
@@ -110,11 +101,7 @@ export class Repo {
    */
   static releaseAfterFailure(claim: SeenStep): Promise<RenderStepDoc | null> {
     return RenderStep.findOneAndUpdate(
-      {
-        _id: claim._id,
-        status: renderStepStatusSchema.enum.collecting,
-        claimedAt: claim.claimedAt ?? null,
-      },
+      heldBy(claim),
       { status: renderStepStatusSchema.enum.submitted, $inc: { collectFailures: 1 } },
       { returnDocument: "after" }
     ).exec();
@@ -122,11 +109,7 @@ export class Repo {
 
   static markCompleted(claim: SeenStep, fields: CompletedFields): Promise<RenderStepDoc | null> {
     return RenderStep.findOneAndUpdate(
-      {
-        _id: claim._id,
-        status: renderStepStatusSchema.enum.collecting,
-        claimedAt: claim.claimedAt ?? null,
-      },
+      heldBy(claim),
       { ...fields, status: renderStepStatusSchema.enum.completed, finishedAt: new Date() },
       { returnDocument: "after" }
     ).exec();
@@ -157,4 +140,13 @@ export class Repo {
   static listClaimedBefore(status: ClaimStatus, before: Date): Promise<RenderStepDoc[]> {
     return RenderStep.find({ status, claimedAt: { $lte: before } }).exec();
   }
+}
+
+/** Matches the step only while it is still collecting under the same claim. */
+function heldBy(claim: SeenStep) {
+  return {
+    _id: claim._id,
+    status: renderStepStatusSchema.enum.collecting,
+    claimedAt: claim.claimedAt ?? null,
+  };
 }

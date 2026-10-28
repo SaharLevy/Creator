@@ -10,6 +10,7 @@
  * and dry runs use.
  */
 
+import type { AspectRatio, Resolution } from "@creator/shared";
 import { z } from "zod";
 
 /**
@@ -19,9 +20,6 @@ import { z } from "zod";
  */
 export const providerNameSchema = z.enum(["fal-wan", "fake"]);
 export type ProviderName = z.infer<typeof providerNameSchema>;
-
-export type Resolution = "480p" | "720p" | "1080p";
-export type AspectRatio = "9:16" | "16:9" | "1:1";
 
 /**
  * One render: edit Video 1 so the person in Image 1..N replaces the
@@ -81,7 +79,6 @@ export interface VideoResult {
   state: "done";
   kind: "video";
   url: string;
-  durationSeconds: number | null;
   actualPrompt: string | null;
   billableUnits: number | null;
 }
@@ -98,18 +95,16 @@ export type JobStatus =
   | { state: "running" }
   | VideoResult
   | ImageResult
-  | { state: "failed"; reason: string; refused: boolean; billable: boolean };
+  | { state: "failed"; reason: string; refused: boolean };
 
 /**
- * What a verified webhook delivery says. `payload` is the vendor's raw
- * result for the step's `model`; `getStatus` is the one place that knows how
- * to read it, so the webhook handler stores the ref and enqueues — it never
- * interprets the body itself.
+ * What a verified webhook delivery says: which request it is about, and
+ * nothing more. `getStatus` is the one place that reads a result, so the
+ * webhook handler looks the step up and enqueues — it never interprets the
+ * body itself.
  */
 export interface WebhookEvent {
   providerJobId: string;
-  ok: boolean;
-  error: string | null;
 }
 
 export interface VideoProvider {
@@ -127,5 +122,4 @@ export interface VideoProvider {
     rawBody: Buffer,
     headers: Record<string, string | undefined>
   ): Promise<WebhookEvent | null>;
-  estimateCostUsd(req: EditRequest | SheetRequest): number;
 }

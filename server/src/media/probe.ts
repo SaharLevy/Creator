@@ -57,31 +57,3 @@ export async function probeDimensions(path: string): Promise<{ width: number; he
   }
   return { width, height };
 }
-
-/** ffprobe reports the rate as a fraction ("30000/1001"); it is divided out here. */
-export async function probeFps(path: string): Promise<number> {
-  const { stdout } = await runMedia(
-    "ffprobe",
-    [
-      "-v",
-      "error",
-      "-select_streams",
-      "v:0",
-      "-show_entries",
-      "stream=r_frame_rate",
-      "-of",
-      "default=noprint_wrappers=1:nokey=1",
-      path,
-    ],
-    PROBE_TIMEOUT_MS
-  );
-  const [num, den] = stdout.trim().split("/").map(Number);
-  if (
-    num === undefined ||
-    !Number.isFinite(num) ||
-    (den !== undefined && (!Number.isFinite(den) || den === 0))
-  ) {
-    throw new Error(`ffprobe could not read a frame rate from ${path}`);
-  }
-  return den === undefined ? num : num / den;
-}

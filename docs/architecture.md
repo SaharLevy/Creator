@@ -341,16 +341,17 @@ export interface SheetRequest {
 }
 
 export interface VideoProvider {
-  submitEdit(req: EditRequest):   Promise<{ providerJobId: string }>;
-  submitSheet(req: SheetRequest): Promise<{ providerJobId: string }>;
-  getStatus(id: string): Promise<
+  submitEdit(req: EditRequest, webhookUrl: string | null):   Promise<Submitted>;
+  submitSheet(req: SheetRequest, webhookUrl: string | null): Promise<Submitted>;
+  getStatus(ref: JobRef): Promise<
     | { state: 'pending' | 'running' }
-    | { state: 'done'; kind: 'video'; url: string; durationSeconds: number; actualPrompt: string | null }
-    | { state: 'done'; kind: 'image'; url: string }
-    | { state: 'failed'; reason: string; billable: boolean }>;
-  verifyWebhook(rawBody: Buffer, headers: Headers): Promise<boolean>;
-  estimateCostUsd(req: EditRequest | SheetRequest): Promise<number>;
+    | { state: 'done'; kind: 'video'; url: string; actualPrompt: string | null; billableUnits: number | null }
+    | { state: 'done'; kind: 'image'; url: string; billableUnits: number | null }
+    | { state: 'failed'; reason: string; refused: boolean }>;
+  verifyWebhook(rawBody: Buffer, headers: Headers): Promise<{ providerJobId: string } | null>;
 }
+// Submitted = { providerJobId, model, estimatedCostUsd }: the estimate comes back with the submit.
+// The returned clip's length is measured with ffprobe, never taken from the vendor.
 ```
 
 `durationSeconds` is an integer, always. The earlier `'match-source'` word is gone: the template already knows its own length, and Wan's "smart duration" (`null`) is exactly the thing that makes overlay timings wrong.

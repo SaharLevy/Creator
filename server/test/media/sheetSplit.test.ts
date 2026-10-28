@@ -1,14 +1,14 @@
-import { execFileSync } from "node:child_process";
+﻿import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { probeDimensions, probeDuration } from "../../src/media/probe.js";
-import { SHEET_PANELS, splitSheet } from "../../src/media/sheetSplit.js";
+import { sheetPanelSchema, splitSheet } from "../../src/media/sheetSplit.js";
 
 /**
  * Real ffmpeg, tiny inputs. A 400x200 sheet is four 100x200 panels, each a
  * different solid colour, so a crop landing in the wrong panel would show
- * up as the wrong colour — checked by dimensions here, the colour is the
+ * up as the wrong colour â€” checked by dimensions here, the colour is the
  * eyeball check when a real sheet is split.
  */
 let dir: string;
@@ -62,7 +62,9 @@ afterAll(() => {
 describe("splitSheet", () => {
   it("writes four panels in citation order, inset from the borders", async () => {
     const paths = await splitSheet(join(dir, "sheet.png"), dir);
-    expect(paths.map((p) => p.split("/").pop())).toEqual(SHEET_PANELS.map((p) => `${p}.png`));
+    expect(paths.map((p) => p.split("/").pop())).toEqual(
+      sheetPanelSchema.options.map((p) => `${p}.png`)
+    );
     for (const p of paths) {
       const { width, height } = await probeDimensions(p);
       expect(width).toBe(96);

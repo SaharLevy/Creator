@@ -48,7 +48,7 @@ export const claimStatusSchema = renderStepStatusSchema.extract(["submitting", "
  */
 const renderStepSchema = new Schema(
   {
-    jobId: { type: Schema.Types.ObjectId, ref: "RenderJob", required: true, index: true },
+    jobId: { type: Schema.Types.ObjectId, ref: "RenderJob", required: true },
     stepIndex: { type: Number, required: true },
     type: { type: String, enum: renderStepTypeSchema.options, required: true },
     status: {

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+﻿import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -153,9 +153,7 @@ describe("duplicate deliveries", () => {
     const { vendorRequestId } = await StepRepo.findById(step._id);
     if (vendorRequestId == null) throw new Error("not submitted");
 
-    expect(await Manager.onWebhook({ providerJobId: vendorRequestId, ok: true, error: null })).toBe(
-      "ignored"
-    );
+    expect(await Manager.onWebhook({ providerJobId: vendorRequestId })).toBe("ignored");
     expect(finalizeQ).toHaveLength(0);
   });
 });

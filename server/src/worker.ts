@@ -1,6 +1,5 @@
-import { cpus } from "node:os";
+import { availableParallelism } from "node:os";
 import { Worker } from "bullmq";
-import { Types } from "mongoose";
 import { Manager as CharacterManager } from "./characters/manager.js";
 import { connectDB } from "./config/db.js";
 import {
@@ -12,6 +11,9 @@ import {
 } from "./config/queues.js";
 import { Manager as ProjectManager } from "./projects/manager.js";
 import { Manager as RenderJobManager } from "./renderJobs/manager.js";
+import type { ReconcileResult } from "./renderJobs/types.js";
+import { messageOf } from "./utils/messageOf.js";
+import { objectId } from "./utils/validators.js";
 
 /**
  * Queue entrypoint. Two workers on two queues: `renders` submits paid
@@ -28,11 +30,12 @@ await connectDB();
 const connection = redisConnection();
 
 const vendorConcurrency = Number(process.env.VENDOR_MAX_CONCURRENCY ?? 2);
+const finalizeConcurrency = availableParallelism();
 
 const renders = new Worker<RendersJob>(
   QUEUE_RENDERS,
   async (job) => {
-    await RenderJobManager.runNextStep(new Types.ObjectId(job.data.jobId));
+    await RenderJobManager.runNextStep(objectId.parse(job.data.jobId));
   },
   { connection, concurrency: vendorConcurrency }
 );
@@ -40,9 +43,9 @@ const renders = new Worker<RendersJob>(
 const finalize = new Worker<FinalizeJob>(
   QUEUE_FINALIZE,
   async (job) => {
-    await RenderJobManager.collectStep(new Types.ObjectId(job.data.stepId));
+    await RenderJobManager.collectStep(objectId.parse(job.data.stepId));
   },
-  { connection, concurrency: Math.max(1, cpus().length) }
+  { connection, concurrency: finalizeConcurrency }
 );
 
 for (const w of [renders, finalize]) {
@@ -52,11 +55,12 @@ for (const w of [renders, finalize]) {
 
 /**
  * One tick, every sweep. Each only touches records older than its own
- * cutoff and is safe to run twice, so an overlapping tick costs queries,
- * not correctness. One sweep failing doesn't stop the others.
+ * cutoff and is safe to run twice. A tick that comes while the last one is
+ * still running is skipped, so a slow vendor doesn't get asked twice. One
+ * sweep failing doesn't stop the others; one that found nothing logs nothing.
  */
 async function sweep(): Promise<void> {
-  const sweeps: Array<[string, () => Promise<unknown>]> = [
+  const sweeps: Array<[string, () => Promise<number | ReconcileResult>]> = [
     ["jobs", () => RenderJobManager.reconcile()],
     ["orphanCharacters", () => CharacterManager.failOrphans()],
     ["orphanProjects", () => ProjectManager.failOrphans()],
@@ -65,18 +69,24 @@ async function sweep(): Promise<void> {
   for (const [name, run] of sweeps) {
     try {
       const outcome = await run();
-      if (outcome !== 0) console.log(`[reconcile] ${name} ${JSON.stringify(outcome)}`);
+      const counts = typeof outcome === "number" ? [outcome] : Object.values(outcome);
+      if (counts.some((n) => n > 0)) console.log(`[reconcile] ${name} ${JSON.stringify(outcome)}`);
     } catch (err) {
-      console.error(`[reconcile] ${name}: ${err instanceof Error ? err.message : err}`);
+      console.error(`[reconcile] ${name}: ${messageOf(err)}`);
     }
   }
 }
 
+let sweeping = false;
 const reconciler = setInterval(() => {
-  void sweep();
+  if (sweeping) return;
+  sweeping = true;
+  void sweep().finally(() => {
+    sweeping = false;
+  });
 }, RECONCILE_EVERY_MS);
 
-console.log(`Worker up: renders x${vendorConcurrency}, finalize x${Math.max(1, cpus().length)}`);
+console.log(`Worker up: renders x${vendorConcurrency}, finalize x${finalizeConcurrency}`);
 
 async function shutdown(): Promise<void> {
   clearInterval(reconciler);

@@ -40,8 +40,7 @@ const JWKS_TTL_MS = 24 * 60 * 60 * 1000;
 const WEBHOOK_MAX_SKEW_SECONDS = 300;
 
 type WanOutput = {
-  video?: { url?: string; duration?: number | null };
-  seed?: number;
+  video?: { url?: string };
   actual_prompt?: string | null;
 };
 
@@ -158,12 +157,7 @@ export class FalProvider implements VideoProvider {
     if (ref.model === SHEET_ENDPOINT) {
       const url = (data as SheetOutput).images?.[0]?.url;
       if (url === undefined) {
-        return {
-          state: "failed",
-          reason: "No image in the response",
-          refused: false,
-          billable: true,
-        };
+        return { state: "failed", reason: "No image in the response", refused: false };
       }
       return { state: "done", kind: "image", url, billableUnits };
     }
@@ -171,18 +165,12 @@ export class FalProvider implements VideoProvider {
     const out = data as WanOutput;
     const url = out.video?.url;
     if (url === undefined) {
-      return {
-        state: "failed",
-        reason: "No video in the response",
-        refused: false,
-        billable: true,
-      };
+      return { state: "failed", reason: "No video in the response", refused: false };
     }
     return {
       state: "done",
       kind: "video",
       url,
-      durationSeconds: out.video?.duration ?? null,
       actualPrompt: out.actual_prompt ?? null,
       billableUnits,
     };
@@ -231,16 +219,8 @@ export class FalProvider implements VideoProvider {
     if (!ok) ok = matches(await this.publicKeys(true));
     if (!ok) return null;
 
-    const body = JSON.parse(rawBody.toString("utf8")) as {
-      request_id: string;
-      status: "OK" | "ERROR";
-      error?: string;
-    };
-    return {
-      providerJobId: body.request_id,
-      ok: body.status === "OK",
-      error: body.status === "ERROR" ? (body.error ?? "unknown") : null,
-    };
+    const body = JSON.parse(rawBody.toString("utf8")) as { request_id: string };
+    return { providerJobId: body.request_id };
   }
 
   estimateCostUsd(req: EditRequest | SheetRequest): number {
@@ -301,14 +281,13 @@ function failureOf(err: unknown): JobStatus {
   if (err instanceof ValidationError) {
     const refused = err.fieldErrors.some((e) => e.type === "content_policy_violation");
     const reason = err.fieldErrors.map((e) => `${e.loc.join(".")}: ${e.msg}`).join("; ");
-    return { state: "failed", reason: reason || "Unprocessable request", refused, billable: false };
+    return { state: "failed", reason: reason || "Unprocessable request", refused };
   }
   if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
     return {
       state: "failed",
       reason: `HTTP ${err.status}: ${JSON.stringify(err.body)}`,
       refused: false,
-      billable: false,
     };
   }
   throw err;

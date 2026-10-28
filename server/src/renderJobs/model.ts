@@ -86,7 +86,6 @@ const videoJobSchema = new Schema({
  * however the job was created. Sheet jobs have no `projectId` and render
  * jobs no `characterId`; a missing field just indexes as null.
  */
-renderJobSchema.index({ userId: 1 });
 renderJobSchema.index({ projectId: 1 });
 renderJobSchema.index({ characterId: 1 });
 renderJobSchema.index({ status: 1, createdAt: 1 });

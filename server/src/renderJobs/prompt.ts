@@ -1,4 +1,4 @@
-import { SHEET_PANELS, type SheetPanel } from "../media/sheetSplit.js";
+import { sheetPanelSchema } from "../media/sheetSplit.js";
 
 /**
  * Turns a template's prompt into the exact text sent with a render.
@@ -33,14 +33,15 @@ export function buildEditPrompt(
 ): BuiltPrompt {
   const referenceKeys: string[] = [];
   const imageNumber = new Map<string, number>();
+  const panels = sheetPanelSchema.options;
 
   characters.forEach((character, index) => {
-    if (character.sheetKeys.length !== SHEET_PANELS.length) {
+    if (character.sheetKeys.length !== panels.length) {
       throw new Error(
-        `Character ${index} has ${character.sheetKeys.length} sheet panels; expected ${SHEET_PANELS.length}.`
+        `Character ${index} has ${character.sheetKeys.length} sheet panels; expected ${panels.length}.`
       );
     }
-    SHEET_PANELS.forEach((panel, panelIndex) => {
+    panels.forEach((panel, panelIndex) => {
       referenceKeys.push(character.sheetKeys[panelIndex] as string);
       imageNumber.set(`${panel}:${index}`, referenceKeys.length);
     });
@@ -54,8 +55,8 @@ export function buildEditPrompt(
       }
       return value;
     }
-    if ((SHEET_PANELS as readonly string[]).includes(kind)) {
-      const n = imageNumber.get(`${kind as SheetPanel}:${arg}`);
+    if (sheetPanelSchema.safeParse(kind).success) {
+      const n = imageNumber.get(`${kind}:${arg}`);
       if (n === undefined) {
         throw new Error(
           `Prompt refers to character ${arg} (${kind}) but the project has no such character.`

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+﻿import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,7 +62,7 @@ function clip(path: string, seconds: number): void {
 }
 
 /**
- * Runs whatever is queued until both queues are empty — a synchronous
+ * Runs whatever is queued until both queues are empty â€” a synchronous
  * stand-in for the two workers. After a submit, the vendor's webhook is
  * played back for the step, which is what fal would do a minute later.
  */
@@ -74,7 +74,7 @@ async function drain(): Promise<void> {
       await Manager.runNextStep(jobId);
       for (const step of await StepRepo.listByJob(jobId)) {
         if (step.status === "submitted" && step.vendorRequestId != null) {
-          await Manager.onWebhook({ providerJobId: step.vendorRequestId, ok: true, error: null });
+          await Manager.onWebhook({ providerJobId: step.vendorRequestId });
         }
       }
     }
@@ -596,8 +596,6 @@ describe("webhook and reconciler", () => {
     expect(
       await Manager.onWebhook({
         providerJobId: step.vendorRequestId as string,
-        ok: true,
-        error: null,
       })
     ).toBe("enqueued");
     expect(finalizeQ).toHaveLength(1);
@@ -605,13 +603,9 @@ describe("webhook and reconciler", () => {
     expect(
       await Manager.onWebhook({
         providerJobId: step.vendorRequestId as string,
-        ok: true,
-        error: null,
       })
     ).toBe("ignored");
-    expect(await Manager.onWebhook({ providerJobId: "nope", ok: true, error: null })).toBe(
-      "unknown"
-    );
+    expect(await Manager.onWebhook({ providerJobId: "nope" })).toBe("unknown");
     expect(finalizeQ).toHaveLength(0);
   });
 

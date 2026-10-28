@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { OverlayPosition } from "@creator/shared";
+import { type OverlayConfig, overlayConfigSchema } from "@creator/shared";
 import { runMedia } from "./exec.js";
 
 /**
@@ -25,14 +25,11 @@ export const FONTS: Record<string, string> = {
   playfair: "PlayfairDisplay.ttf",
 };
 
-export interface OverlaySpec {
+/** The project's overlay style plus the two lines of text it draws. */
+export type OverlaySpec = OverlayConfig & {
   line1: string;
   line2: string;
-  font: string;
-  color: string;
-  position: OverlayPosition;
-  showAt: number;
-}
+};
 
 export interface ExportSpec {
   masterPath: string;
@@ -55,7 +52,7 @@ export interface ExportSpec {
 export function drawtextFilter(overlay: OverlaySpec, textFiles: [string, string]): string {
   const file = FONTS[overlay.font];
   if (file === undefined) throw new Error(`Unknown overlay font "${overlay.font}".`);
-  if (!/^#[0-9a-fA-F]{6}$/.test(overlay.color)) {
+  if (!overlayConfigSchema.shape.color.safeParse(overlay.color).success) {
     throw new Error(`Bad overlay colour "${overlay.color}".`);
   }
   const fontfile = filterPath(resolve(FONT_DIR, file));

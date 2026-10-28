@@ -15,21 +15,13 @@ import { getProvider } from "../video/index.js";
  */
 export const webhooksRouter = Router();
 
-webhooksRouter.post(
-  "/vendor",
-  express.raw({ type: "*/*", limit: "1mb" }),
-  async (req, res, next) => {
-    try {
-      const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      const headers = Object.fromEntries(
-        Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])
-      );
-      const event = await getProvider().verifyWebhook(rawBody, headers);
-      if (!event) throw new UnauthorizedError(errorCodeSchema.enum.bad_signature);
-      const outcome = await RenderJobManager.onWebhook(event);
-      res.status(StatusCodes.OK).json({ outcome });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
+webhooksRouter.post("/vendor", express.raw({ type: "*/*", limit: "1mb" }), async (req, res) => {
+  const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  const headers = Object.fromEntries(
+    Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])
+  );
+  const event = await getProvider().verifyWebhook(rawBody, headers);
+  if (!event) throw new UnauthorizedError(errorCodeSchema.enum.bad_signature);
+  const outcome = await RenderJobManager.onWebhook(event);
+  res.status(StatusCodes.OK).json({ outcome });
+});

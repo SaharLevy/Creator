@@ -30,7 +30,6 @@ export class FakeProvider implements VideoProvider {
   }> = [];
   outputUrl = "file:///fake/output.mp4";
   sheetUrl = "file:///fake/sheet.png";
-  outputDurationSeconds: number | null = null;
   willFail: string | null = null;
   willRefuse = false;
   pendingCalls = 0;
@@ -63,15 +62,10 @@ export class FakeProvider implements VideoProvider {
       return { state: "running" };
     }
     if (this.willRefuse) {
-      return {
-        state: "failed",
-        reason: "content_policy_violation",
-        refused: true,
-        billable: false,
-      };
+      return { state: "failed", reason: "content_policy_violation", refused: true };
     }
     if (this.willFail !== null) {
-      return { state: "failed", reason: this.willFail, refused: false, billable: false };
+      return { state: "failed", reason: this.willFail, refused: false };
     }
     if (ref.model === "fake/sheet") {
       return { state: "done", kind: "image", url: this.sheetUrl, billableUnits: 1 };
@@ -80,7 +74,6 @@ export class FakeProvider implements VideoProvider {
       state: "done",
       kind: "video",
       url: this.outputUrl,
-      durationSeconds: this.outputDurationSeconds,
       actualPrompt: null,
       billableUnits: 1,
     };
@@ -88,17 +81,9 @@ export class FakeProvider implements VideoProvider {
 
   async verifyWebhook(rawBody: Buffer): Promise<WebhookEvent | null> {
     try {
-      const body = JSON.parse(rawBody.toString("utf8")) as {
-        request_id?: string;
-        status?: string;
-        error?: string;
-      };
+      const body = JSON.parse(rawBody.toString("utf8")) as { request_id?: string };
       if (typeof body.request_id !== "string") return null;
-      return {
-        providerJobId: body.request_id,
-        ok: body.status === "OK",
-        error: body.error ?? null,
-      };
+      return { providerJobId: body.request_id };
     } catch {
       return null;
     }
@@ -115,6 +100,5 @@ export class FakeProvider implements VideoProvider {
     this.pendingCalls = 0;
     this.runningCalls = 0;
     this.unreachableCalls = 0;
-    this.outputDurationSeconds = null;
   }
 }

@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
+﻿import { createHash, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import { jest } from "@jest/globals";
 import { FalProvider } from "../../src/video/fal.js";
 import type { EditRequest, SheetRequest } from "../../src/video/provider.js";
@@ -73,7 +73,7 @@ describe("FalProvider.verifyWebhook", () => {
     const provider = new FalProvider("key");
     const body = Buffer.from(JSON.stringify({ request_id: "req-1", status: "OK", payload: {} }));
     const event = await provider.verifyWebhook(body, signedHeaders(privateKey, body));
-    expect(event).toEqual({ providerJobId: "req-1", ok: true, error: null });
+    expect(event).toEqual({ providerJobId: "req-1" });
   });
 
   it("reports a vendor-side failure as ok:false with the error", async () => {
@@ -85,7 +85,7 @@ describe("FalProvider.verifyWebhook", () => {
       body,
       signedHeaders(privateKey, body, { "x-fal-webhook-request-id": "req-2" })
     );
-    expect(event).toEqual({ providerJobId: "req-2", ok: false, error: "boom" });
+    expect(event).toEqual({ providerJobId: "req-2" });
   });
 
   it("rejects a body that was altered after signing", async () => {

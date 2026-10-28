@@ -16,16 +16,18 @@ import type { CharacterDoc } from "../characters/types.js";
 import { enqueueFinalize, enqueueRender } from "../config/queues.js";
 import { isLocalProcessFailure } from "../media/exec.js";
 import { type OverlaySpec, posterFrame, renderExport } from "../media/overlay.js";
-import { probeDimensions, probeDuration } from "../media/probe.js";
+import { probeDuration } from "../media/probe.js";
 import { type SheetKeys, sheetStorageKeys, splitSheet } from "../media/sheetSplit.js";
 import { Repo as ProjectRepo } from "../projects/repo.js";
 import type { OverlayConfig, ProjectDoc } from "../projects/types.js";
 import { renderStepStatusSchema, renderStepTypeSchema } from "../renderSteps/model.js";
 import { Repo as StepRepo } from "../renderSteps/repo.js";
-import type { RenderStepDoc, SubmittedFields } from "../renderSteps/types.js";
+import type { CompletedFields, RenderStepDoc, SubmittedFields } from "../renderSteps/types.js";
 import { getStorage } from "../storage/index.js";
 import type { OverlayDefaults } from "../templates/types.js";
 import { downloadToFile } from "../utils/download.js";
+import { toIdString } from "../utils/ids.js";
+import { messageOf } from "../utils/messageOf.js";
 import {
   getProvider,
   jobStateSchema,
@@ -34,8 +36,10 @@ import {
 } from "../video/index.js";
 import type {
   ImageResult,
+  JobRef,
   JobState,
   JobStatus,
+  Submitted,
   VideoProvider,
   VideoResult,
   WebhookEvent,
@@ -189,7 +193,7 @@ export class Manager {
         type: step.type,
       }))
     );
-    await enqueueRender({ jobId: job._id.toString() });
+    await enqueueRender({ jobId: toIdString(job._id) });
     return job;
   }
 
@@ -213,7 +217,7 @@ export class Manager {
     await StepRepo.createMany([
       { jobId: job._id, stepIndex: 0, type: renderStepTypeSchema.enum.sheet },
     ]);
-    await enqueueRender({ jobId: job._id.toString() });
+    await enqueueRender({ jobId: toIdString(job._id) });
     return job;
   }
 
@@ -240,7 +244,7 @@ export class Manager {
 
     if (step.type === renderStepTypeSchema.enum.ffmpeg) {
       if (await StepRepo.handToFinalize(step._id)) {
-        await enqueueFinalize({ stepId: step._id.toString() });
+        await enqueueFinalize({ stepId: toIdString(step._id) });
       }
       return;
     }
@@ -251,13 +255,11 @@ export class Manager {
       await Manager.submit(job, claimed);
       await Repo.markProcessing(job._id);
     } catch (err) {
-      const failed = await StepRepo.markFailed(claimed, messageOf(err));
-      if (!failed) return;
       const code =
         err instanceof VendorSubmitError
           ? failureCodeSchema.enum.vendor_failed
           : failureCodeSchema.enum.stalled;
-      await Manager.failJob(job, code, messageOf(err));
+      await Manager.failStep(job, claimed, code, messageOf(err));
     }
   }
 
@@ -291,16 +293,11 @@ export class Manager {
       }
     } catch (err) {
       if (!(err instanceof PermanentError)) throw err;
-      const failed = await StepRepo.markFailed(step, messageOf(err));
-      if (failed) {
-        await Manager.failJob(
-          job,
-          step.type === renderStepTypeSchema.enum.ffmpeg
-            ? failureCodeSchema.enum.ffmpeg_error
-            : failureCodeSchema.enum.vendor_failed,
-          messageOf(err)
-        );
-      }
+      const code =
+        step.type === renderStepTypeSchema.enum.ffmpeg
+          ? failureCodeSchema.enum.ffmpeg_error
+          : failureCodeSchema.enum.vendor_failed;
+      await Manager.failStep(job, step, code, messageOf(err));
     } finally {
       await rm(scratch, { recursive: true, force: true });
     }
@@ -320,7 +317,7 @@ export class Manager {
     if (step.status !== renderStepStatusSchema.enum.submitted || isBackingOff(step)) {
       return webhookOutcomeSchema.enum.ignored;
     }
-    await enqueueFinalize({ stepId: step._id.toString() });
+    await enqueueFinalize({ stepId: toIdString(step._id) });
     return webhookOutcomeSchema.enum.enqueued;
   }
 
@@ -367,7 +364,7 @@ export class Manager {
           ? await Manager.expireIfUnfinished(step, age)
           : expiryOutcomeSchema.enum.poll;
       if (outcome === expiryOutcomeSchema.enum.poll) {
-        await enqueueFinalize({ stepId: step._id.toString() });
+        await enqueueFinalize({ stepId: toIdString(step._id) });
         result.polled += 1;
       } else if (outcome === expiryOutcomeSchema.enum.timedOut) {
         result.timedOut += 1;
@@ -379,13 +376,11 @@ export class Manager {
       ago(SUBMIT_CLAIM_TIMEOUT_MS)
     );
     await forEachLogged(abandonedSubmits, async (step) => {
-      if (!(await StepRepo.markFailed(step, "interrupted mid-submit"))) return;
-      await Manager.failJob(
-        await Repo.findById(step.jobId),
-        failureCodeSchema.enum.stalled,
-        "Worker stopped during the vendor call"
-      );
-      result.stalled += 1;
+      const job = await Repo.findById(step.jobId);
+      const detail = "Worker stopped during the vendor call";
+      if (await Manager.failStep(job, step, failureCodeSchema.enum.stalled, detail)) {
+        result.stalled += 1;
+      }
     });
 
     const abandonedCollects = await StepRepo.listClaimedBefore(
@@ -419,7 +414,7 @@ export class Manager {
       const previous = step ? steps[step.stepIndex - 1] : steps.at(-1);
       const idle = now.getTime() - (previous?.finishedAt ?? job.createdAt).getTime();
       if (idle > REQUEUE_AFTER_MS) {
-        await enqueueRender({ jobId: job._id.toString() });
+        await enqueueRender({ jobId: toIdString(job._id) });
         result.requeued += 1;
       }
     });
@@ -439,14 +434,10 @@ export class Manager {
     age: number
   ): Promise<ExpiryOutcome> {
     const job = await Repo.findById(step.jobId);
-    if (!isActive(job) || step.vendorRequestId == null || step.model == null) {
-      return expiryOutcomeSchema.enum.poll;
-    }
-    if (step.deliveredAt) return expiryOutcomeSchema.enum.poll;
+    if (!isActive(job) || step.deliveredAt) return expiryOutcomeSchema.enum.poll;
     let state: JobState | null;
     try {
-      const ref = { providerJobId: step.vendorRequestId, model: step.model };
-      state = (await providerFor(job).getStatus(ref)).state;
+      state = (await providerFor(job).getStatus(jobRefOf(step))).state;
     } catch (err) {
       if (err instanceof PermanentError) return expiryOutcomeSchema.enum.poll;
       state = null;
@@ -461,14 +452,39 @@ export class Manager {
           ? VENDOR_QUEUE_TIMEOUT_MS
           : STATUS_UNREADABLE_TIMEOUT_MS;
     if (age <= limit) return expiryOutcomeSchema.enum.wait;
-    const failed = await StepRepo.markFailed(step, failureCodeSchema.enum.vendor_timeout);
-    if (!failed) return expiryOutcomeSchema.enum.wait;
-    await Manager.failJob(
-      job,
-      failureCodeSchema.enum.vendor_timeout,
-      `No result after ${Math.round(age / MINUTE_MS)} min`
-    );
-    return expiryOutcomeSchema.enum.timedOut;
+    const detail = `No result after ${Math.round(age / MINUTE_MS)} min`;
+    const failed = await Manager.failStep(job, step, failureCodeSchema.enum.vendor_timeout, detail);
+    return failed ? expiryOutcomeSchema.enum.timedOut : expiryOutcomeSchema.enum.wait;
+  }
+
+  /**
+   * Fails the step, then the job. The step write is conditional on the step
+   * as the caller saw it: if it moved since, someone else holds it, nothing
+   * is failed, and this returns false.
+   */
+  private static async failStep(
+    job: RenderJobDoc,
+    step: RenderStepDoc,
+    code: FailureCode,
+    detail: string
+  ): Promise<boolean> {
+    if (!(await StepRepo.markFailed(step, detail))) return false;
+    await Manager.failJob(job, code, detail);
+    return true;
+  }
+
+  /**
+   * Completes the step and moves the job on. A write that finds the claim
+   * gone enqueues nothing: whoever took the claim moves the job instead.
+   */
+  private static async completeStep(
+    job: RenderJobDoc,
+    step: RenderStepDoc,
+    fields: CompletedFields
+  ): Promise<void> {
+    if (await StepRepo.markCompleted(step, fields)) {
+      await enqueueRender({ jobId: toIdString(job._id) });
+    }
   }
 
   /**
@@ -484,7 +500,7 @@ export class Manager {
     if (job.kind === renderJobKindSchema.enum.sheet) {
       const character = await CharacterRepo.findForJob(job.characterId, job.userId);
       const keys = sheetStorageKeys(job.characterId.toString(), job.newGeneration);
-      if (character?.sheetKeys[0] !== keys.panels[0]) await deleteSheetFiles(keys);
+      if (character?.sheetKeys[0] !== keys.panels[0]) await Manager.deleteSheetFiles(keys);
     }
     const refused = code === failureCodeSchema.enum.nsfw;
     const failed = await Repo.markFailed(
@@ -508,57 +524,59 @@ export class Manager {
     const provider = providerFor(job);
     const storage = getStorage();
     const webhookUrl = process.env.VENDOR_WEBHOOK_URL ?? null;
+    let prompt: string;
+    let send: () => Promise<Submitted>;
 
     if (job.kind === renderJobKindSchema.enum.sheet) {
       const photoUrls = await Promise.all(
         job.photoKeys.map((k) => storage.signedGetUrl(k, SIGNED_URL_TTL_SECONDS))
       );
-      const prompt = await readFile(SHEET_PROMPT_PATH, "utf8");
-      const submitted = await vendorSubmit(() =>
+      const sheetPrompt = await readFile(SHEET_PROMPT_PATH, "utf8");
+      prompt = sheetPrompt;
+      send = () =>
         provider.submitSheet(
-          { photoUrls, prompt, size: SHEET_SIZE, quality: sheetQualitySchema.enum.high },
+          {
+            photoUrls,
+            prompt: sheetPrompt,
+            size: SHEET_SIZE,
+            quality: sheetQualitySchema.enum.high,
+          },
           webhookUrl
-        )
+        );
+    } else {
+      const project = await Manager.projectOf(job);
+      const pipelineStep = project.pipelineSnapshot.steps[step.stepIndex];
+      if (pipelineStep?.promptTemplate == null) {
+        throw new Error(`Step ${step.stepIndex} of job ${job._id} has no prompt template`);
+      }
+      const fieldValues = Object.fromEntries(project.fieldValues);
+      const built = buildEditPrompt(pipelineStep.promptTemplate, job.characters, fieldValues);
+      const sourceVideoUrl = await storage.signedGetUrl(job.sourceVideoKey, SIGNED_URL_TTL_SECONDS);
+      const referenceImageUrls = await Promise.all(
+        built.referenceKeys.map((k) => storage.signedGetUrl(k, SIGNED_URL_TTL_SECONDS))
       );
-      await Manager.recordSubmit(step, {
-        model: submitted.model,
-        vendorRequestId: submitted.providerJobId,
-        prompt,
-        estimatedCostUsd: submitted.estimatedCostUsd,
-      });
-      return;
+      prompt = built.prompt;
+      send = () =>
+        provider.submitEdit(
+          {
+            sourceVideoUrl,
+            referenceImageUrls,
+            prompt: built.prompt,
+            durationSeconds: project.pipelineSnapshot.durationSeconds,
+            resolution: project.pipelineSnapshot.resolution,
+            aspectRatio: project.pipelineSnapshot.aspectRatio,
+            audio: project.pipelineSnapshot.audio,
+            seed: project.pipelineSnapshot.seed,
+          },
+          webhookUrl
+        );
     }
 
-    const project = await Manager.projectOf(job);
-    const pipelineStep = project.pipelineSnapshot.steps[step.stepIndex];
-    if (pipelineStep?.promptTemplate == null) {
-      throw new Error(`Step ${step.stepIndex} of job ${job._id} has no prompt template`);
-    }
-    const fieldValues = Object.fromEntries(project.fieldValues);
-    const built = buildEditPrompt(pipelineStep.promptTemplate, job.characters, fieldValues);
-    const sourceVideoUrl = await storage.signedGetUrl(job.sourceVideoKey, SIGNED_URL_TTL_SECONDS);
-    const referenceImageUrls = await Promise.all(
-      built.referenceKeys.map((k) => storage.signedGetUrl(k, SIGNED_URL_TTL_SECONDS))
-    );
-    const submitted = await vendorSubmit(() =>
-      provider.submitEdit(
-        {
-          sourceVideoUrl,
-          referenceImageUrls,
-          prompt: built.prompt,
-          durationSeconds: project.pipelineSnapshot.durationSeconds,
-          resolution: project.pipelineSnapshot.resolution,
-          aspectRatio: project.pipelineSnapshot.aspectRatio,
-          audio: project.pipelineSnapshot.audio,
-          seed: project.pipelineSnapshot.seed,
-        },
-        webhookUrl
-      )
-    );
+    const submitted = await vendorSubmit(send);
     await Manager.recordSubmit(step, {
       model: submitted.model,
       vendorRequestId: submitted.providerJobId,
-      prompt: built.prompt,
+      prompt,
       estimatedCostUsd: submitted.estimatedCostUsd,
     });
   }
@@ -606,16 +624,11 @@ export class Manager {
     step: RenderStepDoc,
     scratch: string
   ): Promise<void> {
-    if (step.vendorRequestId == null || step.model == null) {
-      throw new PermanentError(`Step ${step._id} was never submitted`);
-    }
+    const ref = jobRefOf(step);
     const provider = providerFor(job);
     let status: JobStatus;
     try {
-      status = await provider.getStatus({
-        providerJobId: step.vendorRequestId,
-        model: step.model,
-      });
+      status = await provider.getStatus(ref);
     } catch (err) {
       console.error(
         `[collect] step ${step._id}: status check failed, will retry: ${messageOf(err)}`
@@ -631,14 +644,10 @@ export class Manager {
       return;
     }
     if (status.state === jobStateSchema.enum.failed) {
-      const failed = await StepRepo.markFailed(step, status.reason);
-      if (failed) {
-        await Manager.failJob(
-          job,
-          status.refused ? failureCodeSchema.enum.nsfw : failureCodeSchema.enum.vendor_failed,
-          status.reason
-        );
-      }
+      const code = status.refused
+        ? failureCodeSchema.enum.nsfw
+        : failureCodeSchema.enum.vendor_failed;
+      await Manager.failStep(job, step, code, status.reason);
       return;
     }
 
@@ -676,22 +685,14 @@ export class Manager {
       await store();
     } catch (err) {
       if (err instanceof PermanentError) throw err;
-      await Manager.retryOrGiveUp(job, delivered, `storing failed: ${messageOf(err)}`);
+      const detail = `storing failed: ${messageOf(err)}`;
+      if (delivered.collectFailures + 1 < MAX_COLLECT_FAILURES) {
+        console.error(`[collect] step ${delivered._id}: ${detail}, will retry`);
+        await StepRepo.releaseAfterFailure(delivered);
+        return;
+      }
+      await Manager.giveUpCollect(job, delivered, detail);
     }
-  }
-
-  /** One more collect failure: released to be tried again, or the last one, and the job fails. */
-  private static async retryOrGiveUp(
-    job: RenderJobDoc,
-    step: RenderStepDoc,
-    detail: string
-  ): Promise<void> {
-    if (step.collectFailures + 1 < MAX_COLLECT_FAILURES) {
-      console.error(`[collect] step ${step._id}: ${detail}, will retry`);
-      await StepRepo.releaseAfterFailure(step);
-      return;
-    }
-    await Manager.giveUpCollect(job, step, detail);
   }
 
   /**
@@ -705,15 +706,13 @@ export class Manager {
     step: RenderStepDoc,
     detail: string
   ): Promise<void> {
-    const failed = await StepRepo.markFailed(step, detail);
-    if (!failed) return;
     const code =
       step.type === renderStepTypeSchema.enum.ffmpeg
         ? failureCodeSchema.enum.ffmpeg_error
         : step.deliveredAt
           ? failureCodeSchema.enum.collect_failed
           : failureCodeSchema.enum.stalled;
-    await Manager.failJob(job, code, detail);
+    await Manager.failStep(job, step, code, detail);
   }
 
   /**
@@ -732,34 +731,28 @@ export class Manager {
     const keys = sheetStorageKeys(job.characterId.toString(), job.newGeneration);
     const character = await CharacterRepo.findForJob(job.characterId, job.userId);
     if (!character) {
-      await deleteSheetFiles(keys);
-      await StepRepo.markCompleted(step, {
+      await Manager.deleteSheetFiles(keys);
+      await Manager.completeStep(job, step, {
         artifactKey: null,
         billableUnits: result.billableUnits,
       });
-      await enqueueRender({ jobId: job._id.toString() });
       return;
     }
     const storage = getStorage();
     const sheetPath = join(scratch, "sheet.png");
     await downloadToFile(result.url, sheetPath);
-    await onFile(UNREADABLE_OUTPUT, () => probeDimensions(sheetPath));
-    await storage.putFile(keys.sheet, sheetPath, "image/png");
     const panelPaths = await onFile(UNREADABLE_OUTPUT, () => splitSheet(sheetPath, scratch));
-    if (panelPaths.length !== keys.panels.length) {
-      throw new Error(`Expected ${keys.panels.length} panels, got ${panelPaths.length}`);
-    }
-    for (const [i, key] of keys.panels.entries()) {
+    const panelUploads = keys.panels.map((key, i) => {
       const panelPath = panelPaths[i];
       if (!panelPath) throw new Error(`Panel ${i} is missing`);
-      await storage.putFile(key, panelPath, "image/png");
-    }
+      return storage.putFile(key, panelPath, "image/png");
+    });
+    await Promise.all([storage.putFile(keys.sheet, sheetPath, "image/png"), ...panelUploads]);
     await CharacterRepo.setSheet(character._id, keys.panels, job.newGeneration);
-    await StepRepo.markCompleted(step, {
+    await Manager.completeStep(job, step, {
       artifactKey: keys.sheet,
       billableUnits: result.billableUnits,
     });
-    await enqueueRender({ jobId: job._id.toString() });
   }
 
   /**
@@ -780,39 +773,28 @@ export class Manager {
     const observed = await onFile(UNREADABLE_OUTPUT, () => probeDuration(masterPath));
     const expected = project.pipelineSnapshot.durationSeconds;
     if (Math.abs(observed - expected) > DURATION_TOLERANCE_SECONDS) {
-      const failed = await StepRepo.markFailed(
-        step,
-        `duration ${observed.toFixed(2)}s, expected ${expected}s`
-      );
-      if (failed) {
-        await Manager.failJob(
-          job,
-          failureCodeSchema.enum.duration_mismatch,
-          `Vendor returned ${observed.toFixed(2)}s for a ${expected}s template`
-        );
-      }
+      const detail = `Vendor returned ${observed.toFixed(2)}s for a ${expected}s template`;
+      await Manager.failStep(job, step, failureCodeSchema.enum.duration_mismatch, detail);
       return;
     }
     const masterKey = `projects/${project._id}/${job._id}/master.mp4`;
     await getStorage().putFile(masterKey, masterPath, "video/mp4");
     await ProjectRepo.setOutputs(project._id, { masterKey });
-    await StepRepo.markCompleted(step, {
+    await Manager.completeStep(job, step, {
       artifactKey: masterKey,
       actualPrompt: result.actualPrompt,
       billableUnits: result.billableUnits,
     });
-    await enqueueRender({ jobId: job._id.toString() });
   }
 
+  /** The master is always `project.masterKey`: `storeMaster` writes it before its step completes. */
   private static async collectFfmpeg(
     job: VideoJobDoc,
     step: RenderStepDoc,
     scratch: string
   ): Promise<void> {
     const project = await Manager.projectOf(job);
-    const steps = await StepRepo.listByJob(job._id);
-    const previous = steps[step.stepIndex - 1];
-    const masterKey = previous?.artifactKey ?? project.masterKey;
+    const masterKey = project.masterKey;
     if (!masterKey) throw new PermanentError("No master to overlay");
 
     const storage = getStorage();
@@ -834,12 +816,13 @@ export class Manager {
 
     const exportKey = `projects/${project._id}/export.mp4`;
     const posterKey = `projects/${project._id}/poster.jpg`;
-    await storage.putFile(exportKey, exportPath, "video/mp4");
-    await storage.putFile(posterKey, posterPath, "image/jpeg");
+    await Promise.all([
+      storage.putFile(exportKey, exportPath, "video/mp4"),
+      storage.putFile(posterKey, posterPath, "image/jpeg"),
+    ]);
     await ProjectRepo.setOutputs(project._id, { exportKey, posterKey });
     if (!project.overlayConfig && style) await ProjectRepo.setOverlay(project._id, style);
-    await StepRepo.markCompleted(step, { artifactKey: exportKey });
-    await enqueueRender({ jobId: job._id.toString() });
+    await Manager.completeStep(job, step, { artifactKey: exportKey });
   }
 
   private static async completeJob(job: RenderJobDoc, steps: RenderStepDoc[]): Promise<void> {
@@ -854,6 +837,16 @@ export class Manager {
 
   private static projectOf(job: VideoJobDoc): Promise<ProjectDoc> {
     return ProjectRepo.findForJob(job.projectId);
+  }
+
+  /**
+   * One sheet generation's files, by the job that failed making it and by
+   * the retention sweep. Safe to repeat: deleting a key that isn't there is
+   * not an error.
+   */
+  static async deleteSheetFiles(keys: SheetKeys): Promise<void> {
+    const storage = getStorage();
+    await Promise.all([keys.sheet, ...keys.panels].map((key) => storage.delete(key)));
   }
 }
 
@@ -896,12 +889,6 @@ async function forEachLogged<T extends { _id: Types.ObjectId }>(
       console.error(`[reconcile] ${record._id}: ${messageOf(err)}`);
     }
   }
-}
-
-/** Safe to repeat: deleting a key that isn't there is not an error. */
-async function deleteSheetFiles(keys: SheetKeys): Promise<void> {
-  const storage = getStorage();
-  await Promise.all([keys.sheet, ...keys.panels].map((key) => storage.delete(key)));
 }
 
 /**
@@ -963,10 +950,18 @@ function providerFor(job: RenderJobDoc): VideoProvider {
   return provider;
 }
 
-function sumOrNull(values: Array<number | null | undefined>): number | null {
-  return values.reduce<number | null>((sum, v) => (v == null ? sum : (sum ?? 0) + v), null);
+/**
+ * Where a submitted step is asked about. Only `markSubmitted` moves a vendor
+ * step to `submitted`, and it sets both fields, so a step missing either was
+ * never submitted.
+ */
+function jobRefOf(step: RenderStepDoc): JobRef {
+  if (step.vendorRequestId == null || step.model == null) {
+    throw new PermanentError(`Step ${step._id} was never submitted`);
+  }
+  return { providerJobId: step.vendorRequestId, model: step.model };
 }
 
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+function sumOrNull(values: Array<number | null | undefined>): number | null {
+  return values.reduce<number | null>((sum, v) => (v == null ? sum : (sum ?? 0) + v), null);
 }
