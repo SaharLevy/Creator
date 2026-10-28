@@ -202,6 +202,12 @@ queues, webhook, finalize). Plan: `~/.claude/plans/ok-since-our-p1-humble-orbit.
 
 Keep output short. Give the reasoning behind a decision in one line, not a
 paragraph — if I want the full picture I'll ask, or run `/eli5 <topic>`.
+
+- A final reply is about 8 lines unless I asked for detail. Don't recap what
+  the diff or the tool output already shows.
+- Between tool calls: one short line, or nothing.
+- Findings, options, edge cases: one line each. No table under four rows.
+- At most three points per reply. Anything else waits until I ask.
 Avoid clever solutions that are hard to explain later. Ask before making
 structural decisions rather than guessing.
 
