@@ -207,7 +207,7 @@ paragraph — if I want the full picture I'll ask, or run `/eli5 <topic>`.
   the diff or the tool output already shows.
 - Between tool calls: one short line, or nothing.
 - Findings, options, edge cases: one line each. No table under four rows.
-- Short, but in full sentences. Don't write in telegraphic shorthand.
+- At most three points per reply. Anything else waits until I ask.
 Avoid clever solutions that are hard to explain later. Ask before making
 structural decisions rather than guessing.
 
