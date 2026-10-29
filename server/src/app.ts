@@ -30,9 +30,14 @@ export function createApp(): express.Express {
   return app;
 }
 
+/**
+ * Any origin is allowed only on a local machine (`development` or `test`).
+ * Everywhere else, staging included, a missing `CLIENT_ORIGIN` stops the
+ * server, so a deploy with an unexpected `NODE_ENV` fails closed.
+ */
 function clientOrigin(): string | true {
   const origin = process.env.CLIENT_ORIGIN;
   if (origin) return origin;
-  if (process.env.NODE_ENV === "production") throw new Error("CLIENT_ORIGIN is not set");
-  return true;
+  if (["development", "test"].includes(process.env.NODE_ENV ?? "")) return true;
+  throw new Error("CLIENT_ORIGIN is not set");
 }

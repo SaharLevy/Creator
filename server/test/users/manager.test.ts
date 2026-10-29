@@ -1,3 +1,4 @@
+import { randomBytes, scryptSync } from "node:crypto";
 import { Types } from "mongoose";
 import { Manager } from "../../src/users/manager.js";
 import { User } from "../../src/users/model.js";
@@ -60,6 +61,15 @@ describe("login", () => {
       code: "bad_credentials",
       statusCode: 401,
     });
+  });
+
+  it("verifies a hash stored at a different cost than today's", async () => {
+    const salt = randomBytes(16);
+    const hash = scryptSync(PASSWORD, salt, 64, { N: 2 ** 14, r: 8, p: 1 });
+    const passwordHash = `scrypt$16384$8$1$${salt.toString("hex")}$${hash.toString("hex")}`;
+    await User.create({ email: EMAIL, passwordHash });
+    const user = await Manager.login(EMAIL, PASSWORD);
+    expect(user.email).toBe(EMAIL);
   });
 
   it("rejects with bad_credentials when the stored hash is malformed", async () => {

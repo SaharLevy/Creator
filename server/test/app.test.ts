@@ -8,11 +8,14 @@ describe("createApp", () => {
     process.env = { ...env };
   });
 
-  it("refuses to build in production without CLIENT_ORIGIN", () => {
-    process.env.NODE_ENV = "production";
-    delete process.env.CLIENT_ORIGIN;
-    expect(() => createApp()).toThrow("CLIENT_ORIGIN is not set");
-  });
+  it.each(["production", "staging"])(
+    "refuses to build without CLIENT_ORIGIN when NODE_ENV=%s",
+    (env) => {
+      process.env.NODE_ENV = env;
+      delete process.env.CLIENT_ORIGIN;
+      expect(() => createApp()).toThrow("CLIENT_ORIGIN is not set");
+    }
+  );
 
   it("lets the session cookie travel from the pinned client origin", async () => {
     process.env.CLIENT_ORIGIN = "https://app.example.com";

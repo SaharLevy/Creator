@@ -68,7 +68,7 @@ export function sessionCookieOptions() {
   return {
     httpOnly: true,
     sameSite: "lax" as const,
-    secure: process.env.NODE_ENV === "production",
+    secure: !["development", "test"].includes(process.env.NODE_ENV ?? ""),
     maxAge: SESSION_TTL_SECONDS * 1000,
     path: "/",
   };

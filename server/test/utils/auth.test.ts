@@ -89,11 +89,14 @@ describe("sessionSecret", () => {
 });
 
 describe("sessionCookieOptions", () => {
-  it("marks the cookie Secure only in production", () => {
-    process.env.NODE_ENV = "production";
-    expect(sessionCookieOptions().secure).toBe(true);
-    process.env.NODE_ENV = "development";
-    expect(sessionCookieOptions().secure).toBe(false);
+  it.each([
+    ["production", true],
+    ["staging", true],
+    ["development", false],
+    ["test", false],
+  ])("marks the cookie Secure everywhere but a local machine (NODE_ENV=%s)", (env, secure) => {
+    process.env.NODE_ENV = env;
+    expect(sessionCookieOptions().secure).toBe(secure);
   });
 });
 

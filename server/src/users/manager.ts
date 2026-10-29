@@ -8,7 +8,7 @@ import { Repo } from "./repo.js";
 import type { UserDoc, UserResponse } from "./types.js";
 
 const KEY_LENGTH = 64;
-const SCRYPT_OPTIONS = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
+const SCRYPT_COST = { N: 2 ** 17, r: 8, p: 1 };
 
 /**
  * Passwords are hashed with Node's own scrypt (no dependency) at OWASP's
@@ -71,19 +71,28 @@ function scrypt(
   });
 }
 
+/**
+ * scrypt needs about 128·N·r bytes and refuses anything over `maxmem`, so the
+ * cap is derived from the cost, doubled for headroom. A fixed cap would make
+ * a hash stored at a higher cost fail to verify.
+ */
+function scryptOptions(N: number, r: number, p: number): ScryptOptions {
+  return { N, r, p, maxmem: 256 * N * r };
+}
+
 async function hashPassword(password: string): Promise<string> {
-  const { N, r, p } = SCRYPT_OPTIONS;
+  const { N, r, p } = SCRYPT_COST;
   const salt = randomBytes(16);
-  const hash = await scrypt(password, salt, KEY_LENGTH, SCRYPT_OPTIONS);
+  const hash = await scrypt(password, salt, KEY_LENGTH, scryptOptions(N, r, p));
   return ["scrypt", N, r, p, salt.toString("hex"), hash.toString("hex")].join("$");
 }
 
-/** Hashes with the cost stored alongside the hash, not today's `SCRYPT_OPTIONS`. */
+/** Hashes with the cost stored alongside the hash, not today's `SCRYPT_COST`. */
 async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const [algorithm, N, r, p, saltHex, hashHex] = stored.split("$");
   if (algorithm !== "scrypt" || !saltHex || !hashHex) return false;
   const expected = Buffer.from(hashHex, "hex");
-  const cost = { ...SCRYPT_OPTIONS, N: Number(N), r: Number(r), p: Number(p) };
+  const cost = scryptOptions(Number(N), Number(r), Number(p));
   const hash = await scrypt(password, Buffer.from(saltHex, "hex"), expected.length, cost);
   return timingSafeEqual(hash, expected);
 }
