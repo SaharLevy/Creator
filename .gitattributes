@@ -7,3 +7,6 @@
 *.mp4 binary
 *.mov binary
 *.drawio binary
+
+# Collapsed in PR diffs: tests are not reviewed line by line.
+server/test/** linguist-generated=true

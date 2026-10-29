@@ -70,6 +70,8 @@ export const errorCodeSchema = z.enum([
   "field_too_long",
   "character_not_ready",
   "render_in_progress",
+  "email_taken",
+  "bad_credentials",
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 

@@ -53,7 +53,7 @@ Eight. Green marks fields needing an index, orange marks the ones easy to skip a
 | Field | What it holds | Why it's there |
 |---|---|---|
 | email _[index]_ | Login identity | Unique. Also how you tell them their video is ready — the whole "close the tab and we'll email you" flow depends on it. |
-| passwordHash | `salt:hash` in hex, from Node's scrypt | Called `hash` on purpose. The name reminds you never to store what they typed. scrypt because it is built into Node — no dependency. |
+| passwordHash | `scrypt$N$r$p$salt$hash` (hex), from Node's scrypt at N=2^17 | Called `hash` on purpose. The name reminds you never to store what they typed. scrypt because it is built into Node — no dependency. The cost is stored with the hash, so raising it later doesn't break existing passwords. |
 | creditBalance _[money]_ | Credits they have now | A shortcut. The real answer is the sum of every row in creditLedger, but adding that up on every render request gets slow. If the two ever disagree, the ledger is right. |
 | emailVerifiedAt | Date or null | A date instead of true/false, because storing "when" costs nothing and answers more questions later. Block renders until it's set — unverified emails are how people abuse free stuff. |
 | createdAt | Signup time | You'll want it eventually. Free now. |
@@ -71,7 +71,7 @@ Your actual product. Everything else is machinery for running these.
 | previewKey | Storage key of the gallery clip | The same footage, watermarked. What visitors watch. Watermark it once at authoring time, or an unwatermarked gallery is just a free download of your product. |
 | status | `draft \| live \| retired` | Lets you build and test a template in production without it showing in the gallery. `retired` instead of deleting, because old projects still point at it. |
 | costCredits _[money]_ | Price to the user | Resolved once at authoring time from the vendor's published rate, plus markup. Stored on the template, never recomputed at render time. Per-template because both the source and output duration are billed — a 30-second edit costs roughly three times a 10-second one. |
-| durationSeconds | Integer, 2–30 | The authored length of `sourceVideoKey`, in whole seconds. Recorded because Wan takes an integer and your overlay timings are written against it. |
+| durationSeconds | Integer, 4–30 | The authored length of `sourceVideoKey`, in whole seconds. Recorded because Wan takes an integer and your overlay timings are written against it. |
 | resolution | `480p \| 720p \| 1080p` | Per-template because cost scales with pixels. Prime tier: $0.068 / $0.14 / $0.28 per second. 1080p is 2× 720p. |
 | aspectRatio | `9:16 \| 16:9 \| 1:1` | Sent explicitly. `adaptive` exists but lets the model guess. |
 | seed | Integer | One seed per template, sent on every render, so two customers' renders differ only in the face and a re-render reproduces the original. |
@@ -494,8 +494,8 @@ Vendors retry when they don't get a fast 200 — including when your handler suc
 3.  express.json()
 4.  requestId + logger
 5.  rateLimit          ← global, stricter on /render
-6.  requireAuth        ← attaches req.user
-7.  requireOwnership   ← project.userId === req.user._id
+6.  requireAuth        ← attaches req.userId (the id only, never the document)
+7.  requireOwnership   ← project.userId === req.userId
 8.  zod validate       ← body, params, query
 9.  router
 10. errorHandler       ← last, must take 4 args
