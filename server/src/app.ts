@@ -2,7 +2,7 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
 import { templatesRouter } from "./templates/router.js";
-import { authRouter } from "./users/router.js";
+import { usersRouter } from "./users/router.js";
 import { errorHandler } from "./utils/errorHandler.js";
 import { webhooksRouter } from "./webhooks/router.js";
 
@@ -24,7 +24,7 @@ export function createApp(): express.Express {
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true });
   });
-  app.use("/api/auth", authRouter);
+  app.use("/api/auth", usersRouter);
   app.use("/api/templates", templatesRouter);
   app.use(errorHandler);
   return app;

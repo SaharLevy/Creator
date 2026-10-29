@@ -493,7 +493,7 @@ Vendors retry when they don't get a fast 200 — including when your handler suc
 2.  express.raw()      ← stripe AND vendor webhook paths ONLY
 3.  express.json()
 4.  requestId + logger
-5.  rateLimit          ← global, stricter on /render
+5.  rateLimit          ← per route: register + login share 10/IP/15 min; /render later
 6.  requireAuth        ← attaches req.userId (the id only, never the document)
 7.  requireOwnership   ← project.userId === req.userId
 8.  zod validate       ← body, params, query

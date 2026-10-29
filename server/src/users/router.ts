@@ -25,9 +25,9 @@ const authLimiter = rateLimit({
 });
 
 /** Mounted at `/api/auth`. Register logs in as well: nobody wants two forms. */
-export const authRouter = Router();
+export const usersRouter = Router();
 
-authRouter.post(
+usersRouter.post(
   "/register",
   authLimiter,
   validate(validation.register, async (req, res) => {
@@ -37,7 +37,7 @@ authRouter.post(
   })
 );
 
-authRouter.post(
+usersRouter.post(
   "/login",
   authLimiter,
   validate(validation.login, async (req, res) => {
@@ -47,7 +47,7 @@ authRouter.post(
   })
 );
 
-authRouter.post(
+usersRouter.post(
   "/logout",
   validate(validation.logout, async (_req, res) => {
     endSession(res);
@@ -55,7 +55,7 @@ authRouter.post(
   })
 );
 
-authRouter.get(
+usersRouter.get(
   "/me",
   requireAuth,
   validate(validation.me, async (req, res) => {
