@@ -50,8 +50,23 @@ export class Repo {
       .exec();
   }
 
+  /** Soft-deleted characters don't count: their photos may be deleted. */
+  static async usesAsset(assetId: Types.ObjectId, userId: Types.ObjectId): Promise<boolean> {
+    return (await Character.exists({ userId, assetIds: assetId, deletedAt: null })) !== null;
+  }
+
   static create(newCharacter: NewCharacter): Promise<CharacterDoc> {
     return Character.create(newCharacter);
+  }
+
+  static rename(id: Types.ObjectId, userId: Types.ObjectId, label: string): Promise<CharacterDoc> {
+    return Character.findOneAndUpdate(
+      { _id: id, userId, deletedAt: null },
+      { label },
+      { returnDocument: "after" }
+    )
+      .orFail(() => new NotFoundError(errorCodeSchema.enum.character_not_found))
+      .exec();
   }
 
   static setStatus(id: Types.ObjectId, status: CharacterStatus): Promise<CharacterDoc | null> {

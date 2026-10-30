@@ -72,6 +72,8 @@ export const errorCodeSchema = z.enum([
   "render_in_progress",
   "email_taken",
   "bad_credentials",
+  "asset_in_use",
+  "upload_missing",
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 

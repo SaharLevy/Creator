@@ -10,8 +10,8 @@ import type { Storage } from "./storage.js";
  * "Signed" URLs are `file://` URLs with no expiry: the vendor cannot fetch
  * them, but the fal adapter uploads `file://` inputs itself, and the browser
  * never sees one in dev because the client is not built yet. `signedPutUrl`
- * is unsupported — a direct-to-storage upload needs a real bucket, and the
- * upload route will grow a dev-only fallback when it exists.
+ * is unsupported: a direct-to-storage upload needs a real bucket, so in dev
+ * the browser PUTs to `/api/assets/:id/upload` instead.
  */
 export class DiskStorage implements Storage {
   readonly name = "disk";

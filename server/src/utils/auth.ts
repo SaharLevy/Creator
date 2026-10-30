@@ -97,7 +97,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
  * middleware: a plain `Error`, so it surfaces as a 500 and gets fixed,
  * instead of a 401 that looks like a logged-out user.
  */
-export function userIdOf(req: Request): Types.ObjectId {
+export function userIdOf(req: Pick<Request, "userId">): Types.ObjectId {
   if (!req.userId) throw new Error("requireAuth is not mounted on this route");
   return req.userId;
 }

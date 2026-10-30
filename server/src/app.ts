@@ -1,6 +1,8 @@
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
+import { assetsRouter } from "./assets/router.js";
+import { charactersRouter } from "./characters/router.js";
 import { templatesRouter } from "./templates/router.js";
 import { usersRouter } from "./users/router.js";
 import { errorHandler } from "./utils/errorHandler.js";
@@ -26,6 +28,8 @@ export function createApp(): express.Express {
   });
   app.use("/api/auth", usersRouter);
   app.use("/api/templates", templatesRouter);
+  app.use("/api/assets", assetsRouter);
+  app.use("/api/characters", charactersRouter);
   app.use(errorHandler);
   return app;
 }

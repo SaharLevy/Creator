@@ -16,6 +16,9 @@ export const emptyObject = z.object({}).strict();
  */
 export const objectId = objectIdString.transform((s) => new Types.ObjectId(s));
 
+/** `/:id` routes. */
+export const idParams = z.object({ id: objectId }).strict();
+
 /** `?page=2&limit=50`. Strings in, numbers out — query values are always strings. */
 export const paginationQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),

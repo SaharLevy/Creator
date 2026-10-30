@@ -30,4 +30,6 @@ export const errorMessages: Record<ErrorCode, string> = {
   render_in_progress: "A render is already in progress",
   email_taken: "Email already registered",
   bad_credentials: "Wrong email or password",
+  asset_in_use: "A character uses this photo",
+  upload_missing: "The photo has not finished uploading",
 };
