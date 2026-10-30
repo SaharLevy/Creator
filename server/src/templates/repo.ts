@@ -1,6 +1,7 @@
 import { errorCodeSchema, templateStatusSchema } from "@creator/shared";
 import type { Types } from "mongoose";
 import { NotFoundError } from "../utils/customErrors.js";
+import type { PaginationQuery } from "../utils/validators.js";
 import { Template } from "./model.js";
 import type { NewTemplate, TemplateDoc } from "./types.js";
 
@@ -18,8 +19,12 @@ export class Repo {
       .exec();
   }
 
-  static listLive(): Promise<TemplateDoc[]> {
-    return Template.find({ status: templateStatusSchema.enum.live }).sort({ createdAt: -1 }).exec();
+  static listLive({ page, limit }: PaginationQuery): Promise<TemplateDoc[]> {
+    return Template.find({ status: templateStatusSchema.enum.live })
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .exec();
   }
 
   static create(newTemplate: NewTemplate): Promise<TemplateDoc> {

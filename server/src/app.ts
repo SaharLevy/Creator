@@ -1,21 +1,43 @@
+import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
+import { templatesRouter } from "./templates/router.js";
+import { usersRouter } from "./users/router.js";
 import { errorHandler } from "./utils/errorHandler.js";
 import { webhooksRouter } from "./webhooks/router.js";
 
 /**
  * The Express app, without a listener so tests can mount it in supertest.
  * Order matters once: webhook routes take the raw body and must be mounted
- * before `express.json()`.
+ * before `express.json()`. `credentials: true` on cors is what lets the
+ * session cookie travel from the client's origin, which is why the origin
+ * must be pinned in production: reflecting any origin with credentials on
+ * would leave `sameSite` as the only thing between a stranger's page and a
+ * user's session.
  */
 export function createApp(): express.Express {
   const app = express();
   app.use("/api/webhooks", webhooksRouter);
-  app.use(cors({ origin: process.env.CLIENT_ORIGIN ?? true }));
+  app.use(cors({ origin: clientOrigin(), credentials: true }));
   app.use(express.json());
+  app.use(cookieParser());
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true });
   });
+  app.use("/api/auth", usersRouter);
+  app.use("/api/templates", templatesRouter);
   app.use(errorHandler);
   return app;
+}
+
+/**
+ * Any origin is allowed only on a local machine (`development` or `test`).
+ * Everywhere else, staging included, a missing `CLIENT_ORIGIN` stops the
+ * server, so a deploy with an unexpected `NODE_ENV` fails closed.
+ */
+function clientOrigin(): string | true {
+  const origin = process.env.CLIENT_ORIGIN;
+  if (origin) return origin;
+  if (["development", "test"].includes(process.env.NODE_ENV ?? "")) return true;
+  throw new Error("CLIENT_ORIGIN is not set");
 }

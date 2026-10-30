@@ -28,4 +28,6 @@ export const errorMessages: Record<ErrorCode, string> = {
   field_too_long: "A field is too long",
   character_not_ready: "A character's sheet is not ready",
   render_in_progress: "A render is already in progress",
+  email_taken: "Email already registered",
+  bad_credentials: "Wrong email or password",
 };

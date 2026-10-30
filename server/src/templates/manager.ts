@@ -1,10 +1,11 @@
 import { toIdString } from "../utils/ids.js";
+import type { PaginationQuery } from "../utils/validators.js";
 import { Repo } from "./repo.js";
 import type { TemplateDoc, TemplateResponse } from "./types.js";
 
 export class Manager {
-  static async listLive(): Promise<TemplateResponse[]> {
-    const templates = await Repo.listLive();
+  static async listLive(page: PaginationQuery): Promise<TemplateResponse[]> {
+    const templates = await Repo.listLive(page);
     return templates.map(Manager.toResponse);
   }
 
