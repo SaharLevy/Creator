@@ -81,12 +81,9 @@ function requestUpload(cookie: string, contentType = "image/jpeg") {
   return request(app).post("/api/assets/upload-url").set("Cookie", cookie).send({ contentType });
 }
 
-function putBytes(cookie: string, id: string, bytes = JPEG, contentType = "image/jpeg") {
-  return request(app)
-    .put(`/api/assets/${id}/upload`)
-    .set("Cookie", cookie)
-    .set("Content-Type", contentType)
-    .send(bytes);
+/** PUTs to the URL `upload-url` handed out, with no cookie, as a browser does to a presigned URL. */
+function putBytes(uploadUrl: string, bytes = JPEG, contentType = "image/jpeg") {
+  return request(app).put(new URL(uploadUrl).pathname).set("Content-Type", contentType).send(bytes);
 }
 
 function confirm(cookie: string, id: string) {
@@ -99,17 +96,17 @@ function deleteAsset(cookie: string, id: string) {
 
 /** A requested upload. The storage key is read from the row: the response doesn't carry it. */
 async function requestedPhoto(cookie: string, contentType = "image/jpeg") {
-  const { assetId } = uploadUrlResponseSchema.parse(
+  const { assetId, uploadUrl } = uploadUrlResponseSchema.parse(
     (await requestUpload(cookie, contentType)).body
   );
   const row = await Asset.findById(assetId).orFail();
-  return { assetId, storageKey: row.storageKey };
+  return { assetId, uploadUrl, storageKey: row.storageKey };
 }
 
 /** An asset that went through the whole dev flow: requested, uploaded, confirmed. */
 async function uploadedPhoto(cookie: string) {
-  const { assetId, storageKey } = await requestedPhoto(cookie);
-  await putBytes(cookie, assetId);
+  const { assetId, uploadUrl, storageKey } = await requestedPhoto(cookie);
+  await putBytes(uploadUrl);
   await confirm(cookie, assetId);
   return { assetId, storageKey };
 }
@@ -128,7 +125,6 @@ describe("without a session", () => {
 
   it.each([
     ["POST", "/api/assets/upload-url"],
-    ["PUT", `/api/assets/${id}/upload`],
     ["POST", `/api/assets/${id}/confirm`],
     ["DELETE", `/api/assets/${id}`],
   ])("answers %s %s with 401 unauthorized", async (method, path) => {
@@ -144,7 +140,9 @@ describe("POST /api/assets/upload-url", () => {
     const res = await requestUpload(cookie, "image/png");
     expect(res.status).toBe(201);
     const body = uploadUrlResponseSchema.parse(res.body);
-    expect(body.uploadUrl).toBe(`http://api.test/api/assets/${body.assetId}/upload`);
+    expect(body.uploadUrl).toMatch(
+      /^http:\/\/api\.test\/api\/assets\/upload\/[\w-]+\.[\w-]+\.[\w-]+$/
+    );
     expect(res.body).not.toHaveProperty("storageKey");
     const row = await Asset.findById(body.assetId);
     expect(row?.userId.toHexString()).toBe(user._id.toHexString());
@@ -175,9 +173,9 @@ describe("POST /api/assets/upload-url", () => {
 describe("dev upload flow", () => {
   it("takes a photo from upload URL to bytes on disk to moderation ok", async () => {
     const { user, cookie } = await signedIn();
-    const { assetId, storageKey } = await requestedPhoto(cookie);
+    const { assetId, uploadUrl, storageKey } = await requestedPhoto(cookie);
 
-    const put = await putBytes(cookie, assetId);
+    const put = await putBytes(uploadUrl);
     expect(put.status).toBe(204);
     expect(readFileSync(storage.pathOf(storageKey))).toEqual(JPEG);
 
@@ -192,13 +190,13 @@ describe("dev upload flow", () => {
   });
 });
 
-describe("PUT /api/assets/:id/upload", () => {
+describe("PUT /api/assets/upload/:token", () => {
   it("answers 403 forbidden and writes nothing when storage is not local disk", async () => {
     const { cookie } = await signedIn();
-    const { assetId } = uploadUrlResponseSchema.parse((await requestUpload(cookie)).body);
+    const { uploadUrl } = await requestedPhoto(cookie);
     const bucket = new BucketStorage();
     setStorage(bucket);
-    const res = await putBytes(cookie, assetId);
+    const res = await putBytes(uploadUrl);
     expect(res.status).toBe(403);
     expect(res.body.code).toBe(errorCodeSchema.enum.forbidden);
     expect(bucket.written).toEqual([]);
@@ -206,34 +204,43 @@ describe("PUT /api/assets/:id/upload", () => {
 
   it("answers 400 validation_failed for a body that is not an image type", async () => {
     const { cookie } = await signedIn();
-    const { assetId, storageKey } = await requestedPhoto(cookie);
-    const res = await putBytes(cookie, assetId, Buffer.from("hello"), "text/plain");
+    const { uploadUrl, storageKey } = await requestedPhoto(cookie);
+    const res = await putBytes(uploadUrl, Buffer.from("hello"), "text/plain");
     expect(res.status).toBe(400);
     expect(res.body.code).toBe(errorCodeSchema.enum.validation_failed);
     expect(res.body.details).toHaveLength(1);
     expect(await storage.exists(storageKey)).toBe(false);
   });
 
-  it("answers another user's asset with the same 404 as a missing one", async () => {
-    const owner = await signedIn("owner@example.com");
-    const other = await signedIn("other@example.com");
-    const { assetId, storageKey } = await requestedPhoto(owner.cookie);
-
-    const theirs = await putBytes(other.cookie, assetId);
-    const missing = await putBytes(other.cookie, new Types.ObjectId().toHexString());
-    expect(theirs.status).toBe(404);
-    expect(theirs.body.code).toBe(errorCodeSchema.enum.asset_not_found);
-    expect(missing.status).toBe(404);
-    expect(missing.body.code).toBe(theirs.body.code);
+  it("answers 400 validation_failed for an empty body", async () => {
+    const { cookie } = await signedIn();
+    const { uploadUrl, storageKey } = await requestedPhoto(cookie);
+    const res = await putBytes(uploadUrl, Buffer.alloc(0));
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe(errorCodeSchema.enum.validation_failed);
     expect(await storage.exists(storageKey)).toBe(false);
   });
 
-  it("answers 400 validation_failed with an id details line for a bad ObjectId", async () => {
+  it("answers 403 forbidden for a content type other than the one requested", async () => {
     const { cookie } = await signedIn();
-    const res = await putBytes(cookie, "not-an-id");
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe(errorCodeSchema.enum.validation_failed);
-    expect(res.body.details).toEqual([expect.stringMatching(/^id: /)]);
+    const { uploadUrl, storageKey } = await requestedPhoto(cookie, "image/png");
+    const res = await putBytes(uploadUrl, JPEG, "image/jpeg");
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe(errorCodeSchema.enum.forbidden);
+    expect(await storage.exists(storageKey)).toBe(false);
+  });
+
+  it("answers 403 forbidden for a forged token", async () => {
+    const res = await putBytes("http://api.test/api/assets/upload/not.a.token");
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe(errorCodeSchema.enum.forbidden);
+  });
+
+  it("refuses a session cookie's token as an upload token", async () => {
+    const { cookie } = await signedIn();
+    const sessionToken = cookie.split("=")[1];
+    const res = await putBytes(`http://api.test/api/assets/upload/${sessionToken}`);
+    expect(res.status).toBe(403);
   });
 });
 
@@ -249,8 +256,8 @@ describe("POST /api/assets/:id/confirm", () => {
 
   it("answers the same 200 ok photo when confirmed twice", async () => {
     const { cookie } = await signedIn();
-    const { assetId } = uploadUrlResponseSchema.parse((await requestUpload(cookie)).body);
-    await putBytes(cookie, assetId);
+    const { assetId, uploadUrl } = await requestedPhoto(cookie);
+    await putBytes(uploadUrl);
     const first = await confirm(cookie, assetId);
     const second = await confirm(cookie, assetId);
     expect(second.status).toBe(200);
@@ -260,8 +267,8 @@ describe("POST /api/assets/:id/confirm", () => {
 
   it("answers 200 ok to both of two confirms that race", async () => {
     const { cookie } = await signedIn();
-    const { assetId } = uploadUrlResponseSchema.parse((await requestUpload(cookie)).body);
-    await putBytes(cookie, assetId);
+    const { assetId, uploadUrl } = await requestedPhoto(cookie);
+    await putBytes(uploadUrl);
     const results = await Promise.all([confirm(cookie, assetId), confirm(cookie, assetId)]);
     for (const res of results) {
       expect(res.status).toBe(200);
@@ -271,8 +278,8 @@ describe("POST /api/assets/:id/confirm", () => {
 
   it("does not confirm a blocked photo back to ok", async () => {
     const { cookie } = await signedIn();
-    const { assetId } = uploadUrlResponseSchema.parse((await requestUpload(cookie)).body);
-    await putBytes(cookie, assetId);
+    const { assetId, uploadUrl } = await requestedPhoto(cookie);
+    await putBytes(uploadUrl);
     await Asset.updateOne({ _id: assetId }, { moderation: moderationStatusSchema.enum.blocked });
     const res = await confirm(cookie, assetId);
     expect(res.status).toBe(200);
@@ -282,8 +289,8 @@ describe("POST /api/assets/:id/confirm", () => {
   it("answers another user's asset with the same 404 as a missing one", async () => {
     const owner = await signedIn("owner@example.com");
     const other = await signedIn("other@example.com");
-    const { assetId } = uploadUrlResponseSchema.parse((await requestUpload(owner.cookie)).body);
-    await putBytes(owner.cookie, assetId);
+    const { assetId, uploadUrl } = await requestedPhoto(owner.cookie);
+    await putBytes(uploadUrl);
 
     const theirs = await confirm(other.cookie, assetId);
     const missing = await confirm(other.cookie, new Types.ObjectId().toHexString());

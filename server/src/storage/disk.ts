@@ -11,7 +11,7 @@ import type { Storage } from "./storage.js";
  * them, but the fal adapter uploads `file://` inputs itself, and the browser
  * never sees one in dev because the client is not built yet. `signedPutUrl`
  * is unsupported: a direct-to-storage upload needs a real bucket, so in dev
- * the browser PUTs to `/api/assets/:id/upload` instead.
+ * the browser PUTs to `/api/assets/upload/:token` instead.
  */
 export class DiskStorage implements Storage {
   readonly name = "disk";
