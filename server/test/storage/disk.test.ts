@@ -46,6 +46,6 @@ describe("DiskStorage", () => {
   });
 
   it("cannot mint upload URLs", async () => {
-    await expect(storage.signedPutUrl("k", "text/plain", 60)).rejects.toThrow(/R2/);
+    await expect(storage.signedPutUrl("k", "text/plain", 60)).rejects.toThrow(/upload URL base/);
   });
 });

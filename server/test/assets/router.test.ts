@@ -25,11 +25,12 @@ import { useMongo } from "../setup/mongo.js";
  * One test swaps in a bucket-like fake to check the dev route refuses.
  */
 process.env.SESSION_SECRET = "test-secret-at-least-thirty-two-bytes";
-process.env.PUBLIC_BASE_URL = "http://api.test/";
+process.env.ENABLE_DEV_UPLOAD = "true";
 
 useMongo();
 
 const app = createApp();
+const UPLOAD_URL_BASE = "http://api.test/api/assets/upload/";
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 
 let dir: string;
@@ -62,7 +63,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   rmSync(join(dir, "storage"), { recursive: true, force: true });
-  storage = new DiskStorage(join(dir, "storage"));
+  storage = new DiskStorage(join(dir, "storage"), UPLOAD_URL_BASE);
   setStorage(storage);
 });
 
@@ -191,6 +192,20 @@ describe("dev upload flow", () => {
 });
 
 describe("PUT /api/assets/upload/:token", () => {
+  it("is not mounted without ENABLE_DEV_UPLOAD, so the PUT hits requireAuth", async () => {
+    delete process.env.ENABLE_DEV_UPLOAD;
+    const prodApp = createApp();
+    process.env.ENABLE_DEV_UPLOAD = "true";
+    const { cookie } = await signedIn();
+    const { uploadUrl, storageKey } = await requestedPhoto(cookie);
+    const res = await request(prodApp)
+      .put(new URL(uploadUrl).pathname)
+      .set("Content-Type", "image/jpeg")
+      .send(JPEG);
+    expect(res.status).toBe(401);
+    expect(await storage.exists(storageKey)).toBe(false);
+  });
+
   it("answers 403 forbidden and writes nothing when storage is not local disk", async () => {
     const { cookie } = await signedIn();
     const { uploadUrl } = await requestedPhoto(cookie);

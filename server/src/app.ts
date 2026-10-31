@@ -1,6 +1,7 @@
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
+import { assetsDevRouter } from "./assets/devRouter.js";
 import { assetsRouter } from "./assets/router.js";
 import { charactersRouter } from "./characters/router.js";
 import { templatesRouter } from "./templates/router.js";
@@ -16,6 +17,11 @@ import { webhooksRouter } from "./webhooks/router.js";
  * must be pinned in production: reflecting any origin with credentials on
  * would leave `sameSite` as the only thing between a stranger's page and a
  * user's session.
+ *
+ * `assetsDevRouter` stands in for R2 when storage is local disk. It is
+ * mounted only on an explicit `ENABLE_DEV_UPLOAD=true`, not on `NODE_ENV`,
+ * so a misread environment can't expose it; before `assetsRouter`, whose
+ * `requireAuth` would otherwise answer its cookieless PUT with a 401.
  */
 export function createApp(): express.Express {
   const app = express();
@@ -28,6 +34,7 @@ export function createApp(): express.Express {
   });
   app.use("/api/auth", usersRouter);
   app.use("/api/templates", templatesRouter);
+  if (process.env.ENABLE_DEV_UPLOAD === "true") app.use("/api/assets", assetsDevRouter);
   app.use("/api/assets", assetsRouter);
   app.use("/api/characters", charactersRouter);
   app.use(errorHandler);
