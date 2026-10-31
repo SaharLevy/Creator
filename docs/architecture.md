@@ -475,7 +475,9 @@ Vendors retry when they don't get a fast 200 — including when your handler suc
 /api/auth        register · login · logout · me · verify-email
 /api/templates   GET / · GET /:slug                        public
 /api/assets      POST /upload-url · POST /:id/confirm · DELETE /:id
+                 PUT /upload/:token    ← dev only, ENABLE_DEV_UPLOAD
 /api/characters  GET / · POST / · PATCH /:id · DELETE /:id
+                 POST /:id/regenerate  ← a new sheet, charged
 /api/projects    GET / · POST / · GET /:id · PATCH /:id
                  POST /:id/render      ← costs credits
                  PATCH /:id/overlay    ← free, 409 on diegetic

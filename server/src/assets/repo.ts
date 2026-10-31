@@ -1,4 +1,4 @@
-import { errorCodeSchema, type ModerationStatus } from "@creator/shared";
+import { errorCodeSchema, type ModerationStatus, moderationStatusSchema } from "@creator/shared";
 import type { Types } from "mongoose";
 import { NotFoundError } from "../utils/customErrors.js";
 import { uniqueIds } from "../utils/ids.js";
@@ -28,6 +28,23 @@ export class Repo {
 
   static create(newAsset: NewAsset): Promise<AssetDoc> {
     return Asset.create(newAsset);
+  }
+
+  /**
+   * `pending` to `ok`, only if it is still `pending`. `null` means another
+   * confirm already moved it.
+   */
+  static confirm(id: Types.ObjectId, userId: Types.ObjectId): Promise<AssetDoc | null> {
+    return Asset.findOneAndUpdate(
+      { _id: id, userId, moderation: moderationStatusSchema.enum.pending },
+      { moderation: moderationStatusSchema.enum.ok },
+      { returnDocument: "after" }
+    ).exec();
+  }
+
+  /** Permanent. The caller has already found the row, so a miss here is a concurrent delete. */
+  static deleteAsset(id: Types.ObjectId, userId: Types.ObjectId): Promise<unknown> {
+    return Asset.deleteOne({ _id: id, userId }).exec();
   }
 
   /** The moderation step's verdict. Nothing downstream uses a photo until it is `ok`. */

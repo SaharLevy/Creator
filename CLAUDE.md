@@ -65,7 +65,10 @@ Vertical slices, one folder per model. **No controller layer.**
 
 Six files per model: `router.ts` `manager.ts` `repo.ts` `model.ts` `types.ts`
 `validation.ts`. Models with no public routes (`renderJobs`, `renderSteps`,
-`creditLedger`) get five — no `router.ts`.
+`creditLedger`) get five — no `router.ts`. A route that exists only in dev
+goes in the slice's `devRouter.ts` (`assetsDevRouter`), mounted in `app.ts`
+behind an explicit `ENABLE_DEV_*` flag, never `NODE_ENV`. Dev stand-in logic
+lives in the dev adapter it imitates (`DiskStorage`), not in the manager.
 
 - **Static classes.** `export class Manager { static getX() {} }`. Never
   `new Manager()`. No dependency injection. The two exceptions are the

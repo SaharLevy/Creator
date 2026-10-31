@@ -1,4 +1,9 @@
-import { characterConsent, errorCodeSchema, moderationStatusSchema } from "@creator/shared";
+import {
+  characterConsent,
+  errorCodeSchema,
+  MIN_USABLE_PHOTOS,
+  moderationStatusSchema,
+} from "@creator/shared";
 import type { Types } from "mongoose";
 import { Repo as AssetRepo } from "../assets/repo.js";
 import type { AssetDoc } from "../assets/types.js";
@@ -7,11 +12,10 @@ import { Manager as RenderJobManager } from "../renderJobs/manager.js";
 import { Repo as RenderJobRepo } from "../renderJobs/repo.js";
 import type { SheetJobDoc } from "../renderJobs/types.js";
 import { BadRequestError, ConflictError } from "../utils/customErrors.js";
+import { toIdString } from "../utils/ids.js";
 import type { PaginationQuery } from "../utils/validators.js";
 import { Repo } from "./repo.js";
-import type { CharacterDoc, CreateCharacterInput } from "./types.js";
-
-export const MIN_USABLE_PHOTOS = 3;
+import type { CharacterDoc, CharacterResponse, CreateCharacterInput } from "./types.js";
 
 /** Long enough that a character created a second ago still has its job write in flight. */
 export const ORPHAN_AFTER_MS = 5 * 60 * 1000;
@@ -72,19 +76,46 @@ export class Manager {
    * character was made. That check throws before the claim, so too few
    * usable photos never claims the sheet or reaches the vendor.
    */
-  static async regenerateSheet(id: Types.ObjectId, userId: Types.ObjectId): Promise<SheetJobDoc> {
+  static async regenerateSheet(
+    id: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<{ character: CharacterDoc; job: SheetJobDoc }> {
     const current = await Repo.findById(id, userId);
     const usable = usablePhotos(await AssetRepo.findManyOwned(current.assetIds, userId));
     const character = await Repo.claimForSheet(id, userId);
     if (!character) throw new ConflictError(errorCodeSchema.enum.sheet_in_progress);
-    return RenderJobManager.createSheetJob(
+    const job = await RenderJobManager.createSheetJob(
       character,
       usable.map((a) => a.storageKey)
     );
+    return { character, job };
+  }
+
+  static rename(id: Types.ObjectId, userId: Types.ObjectId, label: string): Promise<CharacterDoc> {
+    return Repo.rename(id, userId, label);
   }
 
   static async deleteCharacter(id: Types.ObjectId, userId: Types.ObjectId): Promise<void> {
     await Repo.deleteCharacter(id, userId);
+  }
+
+  /** `sheetKeys` never leaves the server: the client has no use for the vendor's inputs. */
+  static toResponse(character: CharacterDoc): CharacterResponse {
+    return {
+      _id: toIdString(character._id),
+      userId: toIdString(character.userId),
+      label: character.label,
+      assetIds: character.assetIds.map(toIdString),
+      status: character.status,
+      generation: character.generation,
+      consent: {
+        version: character.consent.version,
+        wording: character.consent.wording,
+        acceptedAt: character.consent.acceptedAt.toISOString(),
+      },
+      deletedAt: character.deletedAt?.toISOString() ?? null,
+      createdAt: character.createdAt.toISOString(),
+    };
   }
 
   /**

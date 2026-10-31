@@ -65,10 +65,17 @@ export type Character = z.infer<typeof characterSchema>;
 
 export const characterListSchema = z.array(characterSchema);
 
-/** Three *usable* photos, counted after quality checks rather than at upload. */
+/**
+ * At least three *usable* photos, counted after quality checks rather than at
+ * upload, so the server checks the minimum again. The maximum is a product
+ * limit, refused here rather than at the sheet vendor after a 202.
+ */
+export const MIN_USABLE_PHOTOS = 3;
+export const MAX_PHOTOS = 10;
+
 export const createCharacterBodySchema = z.object({
   label: z.string().min(1).max(60),
-  assetIds: z.array(objectIdString).min(3),
+  assetIds: z.array(objectIdString).min(MIN_USABLE_PHOTOS).max(MAX_PHOTOS),
   consentVersion: z.string().min(1),
 });
 export type CreateCharacterBody = z.infer<typeof createCharacterBodySchema>;

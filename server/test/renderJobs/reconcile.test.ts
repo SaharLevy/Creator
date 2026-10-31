@@ -128,7 +128,7 @@ describe("duplicate deliveries", () => {
       sheetStorageKeys(character._id.toString(), 1).panels,
       1
     );
-    const job = await CharacterManager.regenerateSheet(character._id, userId);
+    const { job } = await CharacterManager.regenerateSheet(character._id, userId);
     expect(job.newGeneration).toBe(2);
     await Manager.runNextStep(job._id);
     rendersQ.length = 0;
