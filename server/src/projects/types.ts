@@ -1,10 +1,13 @@
+import type { FieldValues } from "@creator/shared";
 import type { HydratedDocument, InferRawDocTypeFromSchema, InferSchemaType, Types } from "mongoose";
 import type { overlayConfigSchema, pipelineSnapshotSchema, projectSchema } from "./model.js";
 
 export type {
+  FieldValues,
   OverlayConfig as OverlayConfigResponse,
   Project as ProjectResponse,
   ProjectStatus,
+  PublicProject as PublicProjectResponse,
 } from "@creator/shared";
 
 export type ProjectDoc = HydratedDocument<InferSchemaType<typeof projectSchema>>;
@@ -28,7 +31,7 @@ export type NewProject = Pick<
 export interface CreateProjectInput {
   templateId: Types.ObjectId;
   characterIds: Types.ObjectId[];
-  fieldValues: Record<string, string>;
+  fieldValues: FieldValues;
 }
 
 export interface ProjectOutputs {

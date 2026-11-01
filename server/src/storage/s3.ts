@@ -4,14 +4,16 @@ import { dirname, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   NotFound,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import type { Storage } from "./storage.js";
+import { assertPrefix, type Storage } from "./storage.js";
 
 export interface S3Config {
   endpoint: string;
@@ -74,6 +76,10 @@ export class S3Storage implements Storage {
     });
   }
 
+  signedBrowserUrl(key: string, ttlSeconds: number): Promise<string> {
+    return this.signedGetUrl(key, ttlSeconds);
+  }
+
   signedPutUrl(key: string, contentType: string, ttlSeconds: number): Promise<string> {
     return getSignedUrl(
       this.client,
@@ -94,5 +100,23 @@ export class S3Storage implements Storage {
 
   async delete(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
+  /** One list page (up to 1,000 keys) per batch delete, until the listing runs out. */
+  async deletePrefix(prefix: string): Promise<void> {
+    assertPrefix(prefix);
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token })
+      );
+      const keys = (page.Contents ?? []).map((o) => ({ Key: o.Key }));
+      if (keys.length > 0) {
+        await this.client.send(
+          new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: keys, Quiet: true } })
+        );
+      }
+      token = page.NextContinuationToken;
+    } while (token);
   }
 }

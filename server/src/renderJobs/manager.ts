@@ -53,6 +53,7 @@ import {
   type FailureCode,
   type ReconcileResult,
   type RenderJobDoc,
+  type RenderJobStatusResponse,
   type SheetJobDoc,
   type VideoJobDoc,
   type WebhookOutcome,
@@ -848,6 +849,28 @@ export class Manager {
     const storage = getStorage();
     await Promise.all([keys.sheet, ...keys.panels].map((key) => storage.delete(key)));
   }
+
+  /**
+   * Every file a project's renders made. They all live under the project's
+   * own folder (masters per job, the export, the poster), so a file type
+   * added later is deleted too. Safe to repeat, like `deleteSheetFiles`.
+   */
+  static async deleteProjectFiles(projectId: Types.ObjectId): Promise<void> {
+    await getStorage().deletePrefix(`projects/${projectId}/`);
+  }
+
+  /** The browser's view of a job; `failureDetail` is left out, since it is the vendor's raw text. */
+  static toStatusResponse(job: RenderJobDoc): RenderJobStatusResponse {
+    return {
+      jobId: toIdString(job._id),
+      kind: job.kind,
+      status: job.status,
+      failureCode: job.failureCode ?? null,
+      startedAt: job.startedAt?.toISOString() ?? null,
+      finishedAt: job.finishedAt?.toISOString() ?? null,
+      createdAt: job.createdAt.toISOString(),
+    };
+  }
 }
 
 /**
@@ -906,33 +929,38 @@ function isActive(job: RenderJobDoc): boolean {
 
 /** First render of a project: no style chosen yet, so the template's is used and then saved. */
 function styleFromDefaults(defaults: OverlayDefaults | null): OverlayConfig | null {
-  if (!defaults) return null;
-  return {
-    font: defaults.font,
-    color: defaults.color,
-    position: defaults.position,
-    showAt: defaults.showAt,
-  };
+  return defaults ? toOverlayConfig(defaults) : null;
 }
 
-/** The words come from `fieldValues`, placed on the lines the template names. */
+/**
+ * Only the style fields, from anything that carries them: a template's
+ * defaults (which also name `lineFields`) or a stored subdocument.
+ */
+export function toOverlayConfig(style: OverlayConfig): OverlayConfig {
+  return { font: style.font, color: style.color, position: style.position, showAt: style.showAt };
+}
+
+/**
+ * The words on the two lines, from `fieldValues` by the keys the template
+ * names. The video and the share page both read them here, so they match.
+ */
+export function overlayLines(
+  lineFields: string[],
+  fieldValues: Map<string, string>
+): { line1: string; line2: string } {
+  const lineText = (i: number) => {
+    const key = lineFields[i];
+    return key === undefined ? "" : (fieldValues.get(key) ?? "");
+  };
+  return { line1: lineText(0), line2: lineText(1) };
+}
+
 export function overlaySpec(
   lineFields: string[],
   fieldValues: Map<string, string>,
   style: OverlayConfig
 ): OverlaySpec {
-  const lineText = (i: number) => {
-    const key = lineFields[i];
-    return key === undefined ? "" : (fieldValues.get(key) ?? "");
-  };
-  return {
-    line1: lineText(0),
-    line2: lineText(1),
-    font: style.font,
-    color: style.color,
-    position: style.position,
-    showAt: style.showAt,
-  };
+  return { ...overlayLines(lineFields, fieldValues), ...toOverlayConfig(style) };
 }
 
 /**

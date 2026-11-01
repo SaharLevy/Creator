@@ -1,23 +1,47 @@
 import { randomBytes } from "node:crypto";
-import { characterStatusSchema, errorCodeSchema, templateStatusSchema } from "@creator/shared";
+import {
+  characterStatusSchema,
+  errorCodeSchema,
+  projectStatusSchema,
+  templateStatusSchema,
+} from "@creator/shared";
 import type { Types } from "mongoose";
 import { Repo as CharacterRepo } from "../characters/repo.js";
 import type { CharacterDoc } from "../characters/types.js";
-import { Manager as RenderJobManager } from "../renderJobs/manager.js";
+import {
+  overlayLines,
+  Manager as RenderJobManager,
+  toOverlayConfig,
+} from "../renderJobs/manager.js";
 import { Repo as RenderJobRepo } from "../renderJobs/repo.js";
 import type { VideoJobDoc } from "../renderJobs/types.js";
+import { getStorage } from "../storage/index.js";
 import { Repo as TemplateRepo } from "../templates/repo.js";
+import type { TemplateField } from "../templates/types.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../utils/customErrors.js";
 import { isDuplicateKeyError } from "../utils/duplicateKey.js";
+import { toIdString } from "../utils/ids.js";
 import type { PaginationQuery } from "../utils/validators.js";
 import { Repo } from "./repo.js";
-import type { CreateProjectInput, ProjectDoc } from "./types.js";
+import type {
+  CreateProjectInput,
+  FieldValues,
+  ProjectDoc,
+  ProjectResponse,
+  PublicProjectResponse,
+} from "./types.js";
 
 /** Long enough that a render claimed a second ago still has its job write in flight. */
 export const ORPHAN_AFTER_MS = 5 * 60 * 1000;
 
 /** 64 random bits make a collision near-impossible; a few tries make it certain we never 500 on one. */
 const SHARE_SLUG_ATTEMPTS = 3;
+
+/** Download links and poster thumbnails: long enough for one visit to the projects page. */
+const BROWSER_URL_TTL_SECONDS = 60 * 60;
+
+/** The share page's video and poster: a guest may open the link and press play much later. */
+const SHARE_URL_TTL_SECONDS = 24 * 60 * 60;
 
 export class Manager {
   static findById(id: Types.ObjectId, userId: Types.ObjectId): Promise<ProjectDoc> {
@@ -39,18 +63,7 @@ export class Manager {
       throw new NotFoundError(errorCodeSchema.enum.template_not_found);
     }
     await CharacterRepo.findManyOwned(newProject.characterIds, userId);
-
-    for (const field of template.fieldSchema) {
-      const value = newProject.fieldValues[field.key];
-      if (field.required && !value) {
-        throw new BadRequestError(errorCodeSchema.enum.field_required, [`${field.key}: required`]);
-      }
-      if (value !== undefined && value.length > field.maxLength) {
-        throw new BadRequestError(errorCodeSchema.enum.field_too_long, [
-          `${field.key}: at most ${field.maxLength} characters`,
-        ]);
-      }
-    }
+    checkFieldValues(template.fieldSchema, newProject.fieldValues);
 
     const slugBase = newProject.fieldValues.name ?? template.slug;
     for (let attempt = 1; ; attempt += 1) {
@@ -67,6 +80,7 @@ export class Manager {
             seed: template.seed,
             audio: template.audio,
             steps: template.pipeline.map((s) => s.toObject()),
+            fieldSchema: template.fieldSchema.map((f) => f.toObject()),
           },
           characterIds: newProject.characterIds,
           fieldValues: newProject.fieldValues,
@@ -76,6 +90,27 @@ export class Manager {
         if (attempt >= SHARE_SLUG_ATTEMPTS || !isDuplicateKeyError(err, "shareSlug")) throw err;
       }
     }
+  }
+
+  /**
+   * Until a master exists nothing is baked in, so every answer is free to
+   * change, including after a failed first render. Once there is a master,
+   * the words change through the overlay (free) or a new render (paid).
+   */
+  static async updateFieldValues(
+    id: Types.ObjectId,
+    userId: Types.ObjectId,
+    fieldValues: FieldValues
+  ): Promise<ProjectDoc> {
+    const project = await Repo.findById(id, userId);
+    if (project.status === projectStatusSchema.enum.rendering) {
+      throw new ConflictError(errorCodeSchema.enum.render_in_progress);
+    }
+    if (project.masterKey) throw new ConflictError(errorCodeSchema.enum.project_rendered);
+    checkFieldValues(project.pipelineSnapshot.fieldSchema, fieldValues);
+    const updated = await Repo.updateFieldValues(id, userId, fieldValues);
+    if (!updated) throw new ConflictError(errorCodeSchema.enum.render_in_progress);
+    return updated;
   }
 
   /**
@@ -97,6 +132,87 @@ export class Manager {
     return RenderJobManager.createVideoJob(claimed, ordered);
   }
 
+  /** The newest render, for the status the projects page polls. */
+  static findLatestJob(id: Types.ObjectId, userId: Types.ObjectId): Promise<VideoJobDoc> {
+    return RenderJobRepo.findLatestByProject(id, userId);
+  }
+
+  static async downloadUrl(id: Types.ObjectId, userId: Types.ObjectId): Promise<string> {
+    const project = await Repo.findById(id, userId);
+    if (!project.exportKey) throw new NotFoundError(errorCodeSchema.enum.export_not_ready);
+    return getStorage().signedBrowserUrl(project.exportKey, BROWSER_URL_TTL_SECONDS);
+  }
+
+  /**
+   * A hard delete: the video holds the user's face, and the share link must
+   * stop working at once. Files first, then the row, so a crash in between
+   * leaves a project the user can delete again rather than files nothing
+   * points to. A render claimed between the check and the row delete keeps
+   * the row and gets 409; its output keys point at deleted files until that
+   * render writes new ones, and if it fails the user deletes again.
+   *
+   * The `renderJobs` and `renderSteps` rows stay: they are what each vendor
+   * call cost, which the credit ledger reconciles against. Their prompts
+   * hold the typed answers, so a later account deletion must purge them.
+   */
+  static async deleteProject(id: Types.ObjectId, userId: Types.ObjectId): Promise<void> {
+    const project = await Repo.findById(id, userId);
+    if (project.status === projectStatusSchema.enum.rendering) {
+      throw new ConflictError(errorCodeSchema.enum.render_in_progress);
+    }
+    await RenderJobManager.deleteProjectFiles(project._id);
+    if (!(await Repo.deleteProject(id, userId))) {
+      throw new ConflictError(errorCodeSchema.enum.render_in_progress);
+    }
+  }
+
+  /**
+   * The share page's data. Gated on the files, not the status: a link is
+   * permanent, and a re-render in flight or a failed redo must not take
+   * down a video that was already sent to guests. A slug with no finished
+   * video is the same 404 as one that doesn't exist.
+   */
+  static async findPublic(shareSlug: string): Promise<PublicProjectResponse> {
+    const project = await Repo.findByShareSlug(shareSlug);
+    if (!project?.exportKey || !project.posterKey) {
+      throw new NotFoundError(errorCodeSchema.enum.project_not_found);
+    }
+    const template = await TemplateRepo.findById(project.templateId);
+    const lineFields =
+      project.pipelineSnapshot.steps.find((s) => s.overlayDefaults)?.overlayDefaults?.lineFields ??
+      [];
+    const storage = getStorage();
+    return {
+      shareSlug: project.shareSlug,
+      templateTitle: template.title,
+      ...overlayLines(lineFields, project.fieldValues),
+      posterUrl: await storage.signedBrowserUrl(project.posterKey, SHARE_URL_TTL_SECONDS),
+      videoUrl: await storage.signedBrowserUrl(project.exportKey, SHARE_URL_TTL_SECONDS),
+      createdAt: project.createdAt.toISOString(),
+    };
+  }
+
+  /** Storage keys never leave the server; the poster goes out as a signed URL. */
+  static async toResponse(project: ProjectDoc): Promise<ProjectResponse> {
+    return {
+      _id: toIdString(project._id),
+      userId: toIdString(project.userId),
+      templateId: toIdString(project.templateId),
+      templateVersion: project.templateVersion,
+      characterIds: project.characterIds.map(toIdString),
+      fieldValues: Object.fromEntries(project.fieldValues),
+      overlayConfig: project.overlayConfig ? toOverlayConfig(project.overlayConfig) : null,
+      posterUrl: project.posterKey
+        ? await getStorage().signedBrowserUrl(project.posterKey, BROWSER_URL_TTL_SECONDS)
+        : null,
+      shareSlug: project.shareSlug,
+      status: project.status,
+      failureCode: project.failureCode ?? null,
+      createdAt: project.createdAt.toISOString(),
+      updatedAt: project.updatedAt.toISOString(),
+    };
+  }
+
   /**
    * Reconciler sweep. A project `rendering` for longer than the cutoff with
    * no live job was orphaned by a failed job write. It is marked `failed`
@@ -110,6 +226,33 @@ export class Manager {
       if (await Repo.failOrphan(project._id)) failed += 1;
     }
     return failed;
+  }
+}
+
+/**
+ * The template's `fieldSchema` rules. A key it doesn't name is refused: it
+ * would be stored and sent back on every response, and a key with `.` or a
+ * leading `$` makes Mongoose throw a 500 instead of a 400.
+ */
+function checkFieldValues(fieldSchema: TemplateField[], fieldValues: FieldValues): void {
+  const known = new Set(fieldSchema.map((field) => field.key));
+  const unknown = Object.keys(fieldValues).filter((key) => !known.has(key));
+  if (unknown.length > 0) {
+    throw new BadRequestError(
+      errorCodeSchema.enum.field_unknown,
+      unknown.map((key) => `${key}: not a field of this template`)
+    );
+  }
+  for (const field of fieldSchema) {
+    const value = fieldValues[field.key];
+    if (field.required && !value) {
+      throw new BadRequestError(errorCodeSchema.enum.field_required, [`${field.key}: required`]);
+    }
+    if (value !== undefined && value.length > field.maxLength) {
+      throw new BadRequestError(errorCodeSchema.enum.field_too_long, [
+        `${field.key}: at most ${field.maxLength} characters`,
+      ]);
+    }
   }
 }
 

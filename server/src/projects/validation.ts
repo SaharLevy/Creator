@@ -1,0 +1,33 @@
+import { createProjectBodySchema, updateProjectBodySchema } from "@creator/shared";
+import { z } from "zod";
+import {
+  emptyObject,
+  idParams,
+  objectId,
+  paginationQuery,
+  tokenParams,
+} from "../utils/validators.js";
+
+export const validation = {
+  listByUser: { params: emptyObject, body: z.object({}), query: paginationQuery },
+  create: {
+    params: emptyObject,
+    body: createProjectBodySchema.extend({
+      templateId: objectId,
+      characterIds: z.array(objectId).min(1),
+    }),
+    query: z.object({}),
+  },
+  findById: { params: idParams, body: z.object({}), query: z.object({}) },
+  updateFieldValues: { params: idParams, body: updateProjectBodySchema, query: z.object({}) },
+  requestRender: { params: idParams, body: z.object({}), query: z.object({}) },
+  findLatestJob: { params: idParams, body: z.object({}), query: z.object({}) },
+  downloadUrl: { params: idParams, body: z.object({}), query: z.object({}) },
+  deleteProject: { params: idParams, body: z.object({}), query: z.object({}) },
+  findPublic: {
+    params: z.object({ slug: z.string().min(1).max(100) }).strict(),
+    body: z.object({}),
+    query: z.object({}),
+  },
+  fileFor: { params: tokenParams, body: z.object({}), query: z.object({}) },
+};

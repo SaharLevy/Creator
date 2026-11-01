@@ -9,7 +9,13 @@ import type { Types } from "mongoose";
 import { NotFoundError } from "../utils/customErrors.js";
 import type { PaginationQuery } from "../utils/validators.js";
 import { Project } from "./model.js";
-import type { NewProject, OverlayConfig, ProjectDoc, ProjectOutputs } from "./types.js";
+import type {
+  FieldValues,
+  NewProject,
+  OverlayConfig,
+  ProjectDoc,
+  ProjectOutputs,
+} from "./types.js";
 
 export class Repo {
   /** Scoped to the owner; "not yours" and "doesn't exist" are the same answer. */
@@ -44,6 +50,37 @@ export class Repo {
 
   static create(newProject: NewProject): Promise<ProjectDoc> {
     return Project.create(newProject);
+  }
+
+  /**
+   * Only while nothing is baked in: no master, and no render that could be
+   * making one. `null` means a render claimed the project after the
+   * manager's check.
+   */
+  static updateFieldValues(
+    id: Types.ObjectId,
+    userId: Types.ObjectId,
+    fieldValues: FieldValues
+  ): Promise<ProjectDoc | null> {
+    return Project.findOneAndUpdate(
+      {
+        _id: id,
+        userId,
+        masterKey: null,
+        status: { $ne: projectStatusSchema.enum.rendering },
+      },
+      { fieldValues },
+      { returnDocument: "after" }
+    ).exec();
+  }
+
+  /** Not while rendering, so a job never finishes into a deleted project. `null` means one started. */
+  static deleteProject(id: Types.ObjectId, userId: Types.ObjectId): Promise<ProjectDoc | null> {
+    return Project.findOneAndDelete({
+      _id: id,
+      userId,
+      status: { $ne: projectStatusSchema.enum.rendering },
+    }).exec();
   }
 
   /**

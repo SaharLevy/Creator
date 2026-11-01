@@ -19,6 +19,9 @@ export const objectId = objectIdString.transform((s) => new Types.ObjectId(s));
 /** `/:id` routes. */
 export const idParams = z.object({ id: objectId }).strict();
 
+/** `/:token` routes: the dev stand-ins for R2's presigned URLs. */
+export const tokenParams = z.object({ token: z.string().min(1) }).strict();
+
 /** `?page=2&limit=50`. Strings in, numbers out — query values are always strings. */
 export const paginationQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),

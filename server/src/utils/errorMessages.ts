@@ -32,4 +32,7 @@ export const errorMessages: Record<ErrorCode, string> = {
   bad_credentials: "Wrong email or password",
   asset_in_use: "A character uses this photo",
   upload_missing: "The photo has not finished uploading",
+  project_rendered: "The video is already made; change the overlay or render it again",
+  export_not_ready: "The video is not ready yet",
+  field_unknown: "This template has no such field",
 };

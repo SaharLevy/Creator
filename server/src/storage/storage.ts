@@ -17,10 +17,26 @@ export interface Storage {
   putBytes(key: string, bytes: Buffer, contentType: string): Promise<void>;
   /** Download `key` to a local file — finalize's first step, before anything expires. */
   getToFile(key: string, localPath: string): Promise<void>;
-  /** A URL the vendor or a browser can GET for `ttlSeconds`. */
+  /** A URL the vendor can GET for `ttlSeconds`. */
   signedGetUrl(key: string, ttlSeconds: number): Promise<string>;
+  /**
+   * A URL a browser can GET for `ttlSeconds`. On R2 the same as
+   * `signedGetUrl`; on disk the two differ, because a browser can't open
+   * the `file://` path the fal adapter needs.
+   */
+  signedBrowserUrl(key: string, ttlSeconds: number): Promise<string>;
   /** A URL a browser can PUT one file to, for direct-to-storage upload. */
   signedPutUrl(key: string, contentType: string, ttlSeconds: number): Promise<string>;
   exists(key: string): Promise<boolean>;
   delete(key: string): Promise<void>;
+  /** Every file under `prefix`, which `assertPrefix` checks. Safe to repeat. */
+  deletePrefix(prefix: string): Promise<void>;
+}
+
+/**
+ * A prefix names a folder (`projects/<id>/`): it ends in `/` and has a
+ * segment before it. An empty prefix would delete the whole bucket.
+ */
+export function assertPrefix(prefix: string): void {
+  if (!/^[^/]+(\/[^/]+)*\/$/.test(prefix)) throw new Error(`Not a storage prefix: "${prefix}"`);
 }

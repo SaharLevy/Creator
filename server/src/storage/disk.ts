@@ -3,14 +3,15 @@ import { dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type JWTPayload, jwtVerify, SignJWT } from "jose";
 import { sessionSecret } from "../utils/auth.js";
-import type { Storage } from "./storage.js";
+import { assertPrefix, type Storage } from "./storage.js";
 
 /**
- * Keeps an upload token from passing as a session token, and a session token
- * from passing as an upload token: a session has no audience, and its
- * subject is an ObjectId rather than a key.
+ * Keeps an upload token, a file token and a session token from passing as
+ * one another: each has its own audience, a session has none, and a
+ * session's subject is an ObjectId rather than a key.
  */
 const UPLOAD_AUDIENCE = "asset-upload";
+const FILE_AUDIENCE = "storage-file";
 
 /**
  * Files under one root directory. Keys map straight to paths, so a key that
@@ -19,20 +20,27 @@ const UPLOAD_AUDIENCE = "asset-upload";
  * "Signed" GET URLs are `file://` URLs with no expiry: the vendor cannot
  * fetch them, but the fal adapter uploads `file://` inputs itself.
  *
- * Upload URLs imitate R2's presigned PUT: `<uploadUrlBase>/<token>`, where
- * the token is signed with the session secret and names the key, the
- * content type and the expiry. The dev-only `assets/devRouter.ts` receives
- * the PUT and hands the token back to `receiveUpload`. Without an
- * `uploadUrlBase` (tests that don't upload) upload URLs are refused.
+ * Upload and browser URLs imitate R2's presigned ones: `<base>/<token>`,
+ * where the token is signed with the session secret and names the key and
+ * the expiry (an upload token also the content type). The dev-only
+ * `assets/devRouter.ts` and `projects/devRouter.ts` receive them and hand
+ * the token back to `receiveUpload` and `fileFor`. Without a base (tests
+ * that don't need one) those URLs are refused.
  */
 export class DiskStorage implements Storage {
   readonly name = "disk";
   private readonly root: string;
   private readonly uploadUrlBase: string | null;
+  private readonly fileUrlBase: string | null;
 
-  constructor(root: string, uploadUrlBase: string | null = null) {
+  constructor(
+    root: string,
+    uploadUrlBase: string | null = null,
+    fileUrlBase: string | null = null
+  ) {
     this.root = resolve(root);
     this.uploadUrlBase = uploadUrlBase?.replace(/\/+$/, "") ?? null;
+    this.fileUrlBase = fileUrlBase?.replace(/\/+$/, "") ?? null;
   }
 
   async putFile(key: string, localPath: string, _contentType: string): Promise<void> {
@@ -56,16 +64,18 @@ export class DiskStorage implements Storage {
     return pathToFileURL(this.pathOf(key)).href;
   }
 
+  async signedBrowserUrl(key: string, ttlSeconds: number): Promise<string> {
+    if (this.fileUrlBase === null) {
+      throw new Error("DiskStorage has no file URL base; set PUBLIC_BASE_URL or use R2.");
+    }
+    return `${this.fileUrlBase}/${await signToken({}, key, FILE_AUDIENCE, ttlSeconds)}`;
+  }
+
   async signedPutUrl(key: string, contentType: string, ttlSeconds: number): Promise<string> {
     if (this.uploadUrlBase === null) {
       throw new Error("DiskStorage has no upload URL base; set PUBLIC_BASE_URL or use R2.");
     }
-    const token = await new SignJWT({ contentType })
-      .setProtectedHeader({ alg: "HS256" })
-      .setSubject(key)
-      .setAudience(UPLOAD_AUDIENCE)
-      .setExpirationTime(`${ttlSeconds}s`)
-      .sign(sessionSecret());
+    const token = await signToken({ contentType }, key, UPLOAD_AUDIENCE, ttlSeconds);
     return `${this.uploadUrlBase}/${token}`;
   }
 
@@ -74,19 +84,20 @@ export class DiskStorage implements Storage {
    * type other than the one signed, writes nothing and returns false.
    */
   async receiveUpload(token: string, bytes: Buffer, contentType: string): Promise<boolean> {
-    const key = sessionSecret();
-    let payload: JWTPayload;
-    try {
-      ({ payload } = await jwtVerify(token, key, {
-        algorithms: ["HS256"],
-        audience: UPLOAD_AUDIENCE,
-      }));
-    } catch {
-      return false;
-    }
-    if (!payload.sub || payload.contentType !== contentType) return false;
+    const payload = await verifyToken(token, UPLOAD_AUDIENCE);
+    if (!payload?.sub || payload.contentType !== contentType) return false;
     await this.putBytes(payload.sub, bytes, contentType);
     return true;
+  }
+
+  /**
+   * What R2 does on a presigned GET: the path a valid token names, or null
+   * for a bad or expired token or a file that isn't there.
+   */
+  async fileFor(token: string): Promise<string | null> {
+    const payload = await verifyToken(token, FILE_AUDIENCE);
+    if (!payload?.sub || !(await this.exists(payload.sub))) return null;
+    return this.pathOf(payload.sub);
   }
 
   async exists(key: string): Promise<boolean> {
@@ -102,11 +113,43 @@ export class DiskStorage implements Storage {
     await rm(this.pathOf(key), { force: true });
   }
 
+  async deletePrefix(prefix: string): Promise<void> {
+    assertPrefix(prefix);
+    await rm(this.pathOf(prefix), { recursive: true, force: true });
+  }
+
   pathOf(key: string): string {
     const full = resolve(this.root, key);
     if (full !== this.root && !full.startsWith(this.root + sep)) {
       throw new Error(`Storage key escapes the root: ${key}`);
     }
     return full;
+  }
+}
+
+function signToken(
+  claims: JWTPayload,
+  key: string,
+  audience: string,
+  ttlSeconds: number
+): Promise<string> {
+  return new SignJWT(claims)
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(key)
+    .setAudience(audience)
+    .setExpirationTime(`${ttlSeconds}s`)
+    .sign(sessionSecret());
+}
+
+/** The payload of a valid, unexpired token for `audience`; null for anything else. */
+async function verifyToken(token: string, audience: string): Promise<JWTPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, sessionSecret(), {
+      algorithms: ["HS256"],
+      audience,
+    });
+    return payload;
+  } catch {
+    return null;
   }
 }

@@ -48,6 +48,9 @@ class BucketStorage implements Storage {
   async signedGetUrl(key: string): Promise<string> {
     return `https://bucket.test/get/${key}`;
   }
+  async signedBrowserUrl(key: string): Promise<string> {
+    return `https://bucket.test/get/${key}`;
+  }
   async signedPutUrl(key: string): Promise<string> {
     return `https://bucket.test/put/${key}`;
   }
@@ -55,6 +58,7 @@ class BucketStorage implements Storage {
     return false;
   }
   async delete(): Promise<void> {}
+  async deletePrefix(): Promise<void> {}
 }
 
 beforeAll(() => {

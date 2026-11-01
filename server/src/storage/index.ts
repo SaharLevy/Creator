@@ -7,9 +7,10 @@ export type { Storage } from "./storage.js";
 /**
  * One instance for the process. `S3_BUCKET` set means R2 (or any S3);
  * unset means the local-disk adapter rooted at `STORAGE_DISK_ROOT`, which
- * defaults to `server/.storage` and is gitignored; its upload URLs point at
- * `PUBLIC_BASE_URL`, where `assets/devRouter.ts` receives them. Resolved
- * lazily so a test can install its own before anything asks.
+ * defaults to `server/.storage` and is gitignored; its upload and browser
+ * URLs point at `PUBLIC_BASE_URL`, where `assets/devRouter.ts` and
+ * `projects/devRouter.ts` receive them. Resolved lazily so a test can
+ * install its own before anything asks.
  */
 let instance: Storage | null = null;
 
@@ -25,9 +26,12 @@ export function setStorage(storage: Storage | null): void {
 function createStorage(): Storage {
   const bucket = process.env.S3_BUCKET;
   if (!bucket) {
-    const base = process.env.PUBLIC_BASE_URL;
-    const uploadUrlBase = base ? `${base.replace(/\/+$/, "")}/api/assets/upload` : null;
-    return new DiskStorage(process.env.STORAGE_DISK_ROOT ?? ".storage", uploadUrlBase);
+    const base = process.env.PUBLIC_BASE_URL?.replace(/\/+$/, "");
+    return new DiskStorage(
+      process.env.STORAGE_DISK_ROOT ?? ".storage",
+      base ? `${base}/api/assets/upload` : null,
+      base ? `${base}/api/projects/files` : null
+    );
   }
 
   const required = [
