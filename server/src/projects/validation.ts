@@ -1,4 +1,4 @@
-import { createProjectBodySchema, updateProjectBodySchema } from "@creator/shared";
+﻿import { createProjectBodySchema, updateProjectBodySchema } from "@creator/shared";
 import { z } from "zod";
 import {
   emptyObject,
@@ -21,10 +21,10 @@ export const validation = {
   findById: { params: idParams, body: z.object({}), query: z.object({}) },
   updateFieldValues: { params: idParams, body: updateProjectBodySchema, query: z.object({}) },
   requestRender: { params: idParams, body: z.object({}), query: z.object({}) },
-  findLatestJob: { params: idParams, body: z.object({}), query: z.object({}) },
+  findLatestByProject: { params: idParams, body: z.object({}), query: z.object({}) },
   downloadUrl: { params: idParams, body: z.object({}), query: z.object({}) },
   deleteProject: { params: idParams, body: z.object({}), query: z.object({}) },
-  findPublic: {
+  findByShareSlug: {
     params: z.object({ slug: z.string().min(1).max(100) }).strict(),
     body: z.object({}),
     query: z.object({}),

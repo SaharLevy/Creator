@@ -76,8 +76,16 @@ export class S3Storage implements Storage {
     });
   }
 
-  signedBrowserUrl(key: string, ttlSeconds: number): Promise<string> {
-    return this.signedGetUrl(key, ttlSeconds);
+  signedBrowserUrl(key: string, ttlSeconds: number, downloadAs?: string): Promise<string> {
+    return getSignedUrl(
+      this.client,
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        ...(downloadAs && { ResponseContentDisposition: `attachment; filename="${downloadAs}"` }),
+      }),
+      { expiresIn: ttlSeconds }
+    );
   }
 
   signedPutUrl(key: string, contentType: string, ttlSeconds: number): Promise<string> {
@@ -102,7 +110,12 @@ export class S3Storage implements Storage {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
   }
 
-  /** One list page (up to 1,000 keys) per batch delete, until the listing runs out. */
+  /**
+   * One list page (up to 1,000 keys) per batch delete, until the listing
+   * runs out. A batch delete answers 200 even when some keys failed, so its
+   * `Errors` are checked: a failure throws before the caller deletes the row
+   * that points at the files.
+   */
   async deletePrefix(prefix: string): Promise<void> {
     assertPrefix(prefix);
     let token: string | undefined;
@@ -112,9 +125,14 @@ export class S3Storage implements Storage {
       );
       const keys = (page.Contents ?? []).map((o) => ({ Key: o.Key }));
       if (keys.length > 0) {
-        await this.client.send(
+        const { Errors } = await this.client.send(
           new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: keys, Quiet: true } })
         );
+        if (Errors?.length) {
+          throw new Error(
+            `${Errors.length} keys under ${prefix} were not deleted, first: ${Errors[0]?.Code}`
+          );
+        }
       }
       token = page.NextContinuationToken;
     } while (token);

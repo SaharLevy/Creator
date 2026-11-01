@@ -132,35 +132,53 @@ export class Manager {
     return RenderJobManager.createVideoJob(claimed, ordered);
   }
 
-  /** The newest render, for the status the projects page polls. */
-  static findLatestJob(id: Types.ObjectId, userId: Types.ObjectId): Promise<VideoJobDoc> {
-    return RenderJobRepo.findLatestByProject(id, userId);
+  /**
+   * The newest render, for the status the projects page polls. The project
+   * is read too, in parallel, so a deleted project answers 404 even though
+   * its jobs are kept.
+   */
+  static async findLatestByProject(
+    id: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<VideoJobDoc> {
+    const [, job] = await Promise.all([
+      Repo.findById(id, userId),
+      RenderJobRepo.findLatestByProject(id, userId),
+    ]);
+    return job;
   }
 
+  /** Saved under the share slug, so the file is named after the video rather than its key. */
   static async downloadUrl(id: Types.ObjectId, userId: Types.ObjectId): Promise<string> {
     const project = await Repo.findById(id, userId);
     if (!project.exportKey) throw new NotFoundError(errorCodeSchema.enum.export_not_ready);
-    return getStorage().signedBrowserUrl(project.exportKey, BROWSER_URL_TTL_SECONDS);
+    return getStorage().signedBrowserUrl(
+      project.exportKey,
+      BROWSER_URL_TTL_SECONDS,
+      `${project.shareSlug}.mp4`
+    );
   }
 
   /**
    * A hard delete: the video holds the user's face, and the share link must
-   * stop working at once. Files first, then the row, so a crash in between
-   * leaves a project the user can delete again rather than files nothing
-   * points to. A render claimed between the check and the row delete keeps
-   * the row and gets 409; its output keys point at deleted files until that
-   * render writes new ones, and if it fails the user deletes again.
+   * stop working at once. Three steps, each safe to crash after:
+   * 1. Clear the output keys, conditional on no render running, so nothing
+   *    points at the files any more. A crash here leaves a project with no
+   *    outputs, which the user can delete again.
+   * 2. Delete everything under the project's folder.
+   * 3. Delete the row. A render claimed after step 1 keeps it and gets 409;
+   *    the render writes fresh keys, so none ever point at deleted files.
    *
    * The `renderJobs` and `renderSteps` rows stay: they are what each vendor
    * call cost, which the credit ledger reconciles against. Their prompts
    * hold the typed answers, so a later account deletion must purge them.
    */
   static async deleteProject(id: Types.ObjectId, userId: Types.ObjectId): Promise<void> {
-    const project = await Repo.findById(id, userId);
-    if (project.status === projectStatusSchema.enum.rendering) {
+    await Repo.findById(id, userId);
+    if (!(await Repo.clearOutputs(id, userId))) {
       throw new ConflictError(errorCodeSchema.enum.render_in_progress);
     }
-    await RenderJobManager.deleteProjectFiles(project._id);
+    await RenderJobManager.deleteProjectFiles(id);
     if (!(await Repo.deleteProject(id, userId))) {
       throw new ConflictError(errorCodeSchema.enum.render_in_progress);
     }
@@ -171,23 +189,30 @@ export class Manager {
    * permanent, and a re-render in flight or a failed redo must not take
    * down a video that was already sent to guests. A slug with no finished
    * video is the same 404 as one that doesn't exist.
+   *
+   * The lines come from the last step with overlay defaults, because each
+   * FFmpeg step redraws the export and the last one is what guests see.
    */
-  static async findPublic(shareSlug: string): Promise<PublicProjectResponse> {
+  static async findByShareSlug(shareSlug: string): Promise<PublicProjectResponse> {
     const project = await Repo.findByShareSlug(shareSlug);
     if (!project?.exportKey || !project.posterKey) {
       throw new NotFoundError(errorCodeSchema.enum.project_not_found);
     }
-    const template = await TemplateRepo.findById(project.templateId);
-    const lineFields =
-      project.pipelineSnapshot.steps.find((s) => s.overlayDefaults)?.overlayDefaults?.lineFields ??
-      [];
     const storage = getStorage();
+    const [template, posterUrl, videoUrl] = await Promise.all([
+      TemplateRepo.findById(project.templateId),
+      storage.signedBrowserUrl(project.posterKey, SHARE_URL_TTL_SECONDS),
+      storage.signedBrowserUrl(project.exportKey, SHARE_URL_TTL_SECONDS),
+    ]);
+    const lineFields =
+      project.pipelineSnapshot.steps.findLast((s) => s.overlayDefaults)?.overlayDefaults
+        ?.lineFields ?? [];
     return {
       shareSlug: project.shareSlug,
       templateTitle: template.title,
       ...overlayLines(lineFields, project.fieldValues),
-      posterUrl: await storage.signedBrowserUrl(project.posterKey, SHARE_URL_TTL_SECONDS),
-      videoUrl: await storage.signedBrowserUrl(project.exportKey, SHARE_URL_TTL_SECONDS),
+      posterUrl,
+      videoUrl,
       createdAt: project.createdAt.toISOString(),
     };
   }

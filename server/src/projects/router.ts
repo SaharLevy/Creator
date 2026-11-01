@@ -1,4 +1,4 @@
-import { Router } from "express";
+﻿import { Router } from "express";
 import { StatusCodes } from "http-status-codes";
 import { Manager as RenderJobManager } from "../renderJobs/manager.js";
 import { requireAuth, userIdOf } from "../utils/auth.js";
@@ -61,8 +61,8 @@ projectsRouter.post(
 
 projectsRouter.get(
   "/:id/status",
-  validate(validation.findLatestJob, async (req, res) => {
-    const job = await Manager.findLatestJob(req.params.id, userIdOf(req));
+  validate(validation.findLatestByProject, async (req, res) => {
+    const job = await Manager.findLatestByProject(req.params.id, userIdOf(req));
     res.status(StatusCodes.OK).json(RenderJobManager.toStatusResponse(job));
   })
 );
@@ -91,7 +91,7 @@ export const shareRouter = Router();
 
 shareRouter.get(
   "/:slug",
-  validate(validation.findPublic, async (req, res) => {
-    res.status(StatusCodes.OK).json(await Manager.findPublic(req.params.slug));
+  validate(validation.findByShareSlug, async (req, res) => {
+    res.status(StatusCodes.OK).json(await Manager.findByShareSlug(req.params.slug));
   })
 );

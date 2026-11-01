@@ -70,11 +70,11 @@ describe("DiskStorage", () => {
     expect(await storage.exists("projects/p2/export.mp4")).toBe(true);
   });
 
-  it.each(["", "/", "projects", "projects/p1", "../"])(
+  it.each(["", "/", "projects", "projects/p1", "../", "./", "projects/../", "projects//"])(
     "refuses %j as a prefix, so nothing above a folder is deleted",
     async (prefix) => {
       await storage.putBytes("projects/p1/export.mp4", Buffer.from("e"), "video/mp4");
-      await expect(storage.deletePrefix(prefix)).rejects.toThrow();
+      await expect(storage.deletePrefix(prefix)).rejects.toThrow(/Not a storage prefix/);
       expect(await storage.exists("projects/p1/export.mp4")).toBe(true);
     }
   );

@@ -309,11 +309,7 @@ describe("routes that take a project id", () => {
       const theirs = await call(project._id.toHexString());
       const missing = await call(new Types.ObjectId().toHexString());
       expect(theirs.status).toBe(404);
-      expect(theirs.body.code).toBe(
-        suffix === "/status"
-          ? errorCodeSchema.enum.render_job_not_found
-          : errorCodeSchema.enum.project_not_found
-      );
+      expect(theirs.body.code).toBe(errorCodeSchema.enum.project_not_found);
       expect(missing.status).toBe(404);
       expect(missing.body.code).toBe(theirs.body.code);
       const row = await Project.findById(project._id).orFail();
@@ -752,6 +748,9 @@ describe("DELETE /api/projects/:id", () => {
     expect(again.status).toBe(404);
     expect(again.body.code).toBe(errorCodeSchema.enum.project_not_found);
     expect((await share(project.shareSlug)).status).toBe(404);
+    const polled = await status(cookie, id);
+    expect(polled.status).toBe(404);
+    expect(polled.body.code).toBe(errorCodeSchema.enum.project_not_found);
   });
 
   it("answers 204 for a draft that never rendered", async () => {
@@ -771,7 +770,8 @@ describe("DELETE /api/projects/:id", () => {
     const res = await deleteProject(cookie, project._id.toHexString());
     expect(res.status).toBe(409);
     expect(res.body.code).toBe(errorCodeSchema.enum.render_in_progress);
-    expect(await Project.findById(project._id)).not.toBeNull();
+    const row = await Project.findById(project._id).orFail();
+    expect(row.exportKey).toBe(keys.exportKey);
     for (const key of [keys.masterKey, keys.exportKey, keys.posterKey]) {
       expect(await storage.exists(key)).toBe(true);
     }

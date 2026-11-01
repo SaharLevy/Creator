@@ -74,6 +74,19 @@ export class Repo {
     ).exec();
   }
 
+  /**
+   * The first step of a delete: once the keys are gone, nothing serves the
+   * files the delete is about to remove. Not while rendering; `null` means
+   * one started.
+   */
+  static clearOutputs(id: Types.ObjectId, userId: Types.ObjectId): Promise<ProjectDoc | null> {
+    return Project.findOneAndUpdate(
+      { _id: id, userId, status: { $ne: projectStatusSchema.enum.rendering } },
+      { masterKey: null, exportKey: null, posterKey: null },
+      { returnDocument: "after" }
+    ).exec();
+  }
+
   /** Not while rendering, so a job never finishes into a deleted project. `null` means one started. */
   static deleteProject(id: Types.ObjectId, userId: Types.ObjectId): Promise<ProjectDoc | null> {
     return Project.findOneAndDelete({

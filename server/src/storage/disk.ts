@@ -64,7 +64,8 @@ export class DiskStorage implements Storage {
     return pathToFileURL(this.pathOf(key)).href;
   }
 
-  async signedBrowserUrl(key: string, ttlSeconds: number): Promise<string> {
+  /** `downloadAs` is ignored: in dev the browser plays the file instead of saving it. */
+  async signedBrowserUrl(key: string, ttlSeconds: number, _downloadAs?: string): Promise<string> {
     if (this.fileUrlBase === null) {
       throw new Error("DiskStorage has no file URL base; set PUBLIC_BASE_URL or use R2.");
     }
