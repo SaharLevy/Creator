@@ -47,6 +47,9 @@ const BROWSER_URL_TTL_SECONDS = 60 * 60;
 /** The share page's video and poster: a guest may open the link and press play much later. */
 const SHARE_URL_TTL_SECONDS = 24 * 60 * 60;
 
+/** The overlay text stays on screen at least this long before the video ends. */
+const MIN_TEXT_SECONDS = 1;
+
 export class Manager {
   static findById(id: Types.ObjectId, userId: Types.ObjectId): Promise<ProjectDoc> {
     return Repo.findById(id, userId);
@@ -149,9 +152,13 @@ export class Manager {
    * claimed as `rendering` and a re-export job redraws the text over it; the
    * client polls `/status` as it does for a render. A changed `diegetic`
    * field is refused there: that text is inside the video, and only a paid
-   * render changes it. A master with no export is a render that failed at
-   * its overlay step; the free path must not finish what that render was
-   * refunded for, so it is refused too.
+   * render changes it. The project's master is only ever one whose export
+   * was made, so a render refunded after its edit step can't be finished
+   * here for free.
+   *
+   * A draft save that finds the project moved (a render claimed it, or
+   * finished and left a master) starts over, so the answer matches what
+   * the project is now.
    */
   static async updateOverlay(
     id: Types.ObjectId,
@@ -168,10 +175,8 @@ export class Manager {
     }
     if (!project.masterKey) {
       const updated = await Repo.updateOverlay(id, userId, update);
-      if (!updated) throw new ConflictError(errorCodeSchema.enum.render_in_progress);
-      return updated;
+      return updated ?? Manager.updateOverlay(id, userId, update);
     }
-    if (!project.exportKey) throw new ConflictError(errorCodeSchema.enum.export_not_ready);
     if (update.fieldValues) checkNoDiegeticChange(project, update.fieldValues);
     const claimed = await Repo.claimForOverlay(id, userId, project.masterKey, update);
     if (!claimed) throw new ConflictError(errorCodeSchema.enum.render_in_progress);
@@ -328,13 +333,16 @@ function checkFieldValues(fieldSchema: TemplateField[], fieldValues: FieldValues
 
 /**
  * Refused here so they never reach FFmpeg: a font that isn't one of ours,
- * and text that would first appear after the video has ended.
+ * and text that would show for under a second. The poster frame is taken
+ * at most a second after `showAt`, so this also keeps the text on the
+ * poster the share card uses.
  */
 function checkOverlayConfig(overlayConfig: OverlayConfigResponse, durationSeconds: number): void {
   const details: string[] = [];
   if (!Object.hasOwn(FONTS, overlayConfig.font)) details.push("overlayConfig.font: unknown font");
-  if (overlayConfig.showAt >= durationSeconds) {
-    details.push(`overlayConfig.showAt: must be under ${durationSeconds} seconds`);
+  const latestShowAt = durationSeconds - MIN_TEXT_SECONDS;
+  if (overlayConfig.showAt > latestShowAt) {
+    details.push(`overlayConfig.showAt: must be at most ${latestShowAt} seconds`);
   }
   if (details.length > 0) {
     throw new BadRequestError(errorCodeSchema.enum.validation_failed, details);

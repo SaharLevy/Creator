@@ -798,7 +798,9 @@ export class Manager {
    * Downloads the edited clip and checks its length against the template's
    * before storing it. A wrong length is the vendor's fault and fails the
    * job at once (`duration_mismatch`); it is not retried, because the same
-   * file would come back.
+   * file would come back. The master is recorded on the step only: the
+   * project points at it once the overlay step has made its export, so a
+   * render that fails there leaves the project on its last good video.
    */
   private static async storeMaster(
     job: VideoJobDoc,
@@ -818,7 +820,6 @@ export class Manager {
     }
     const masterKey = `projects/${project._id}/${job._id}/master.mp4`;
     await getStorage().putFile(masterKey, masterPath, "video/mp4");
-    await ProjectRepo.setOutputs(project._id, { masterKey });
     await Manager.completeStep(job, step, {
       artifactKey: masterKey,
       actualPrompt: result.actualPrompt,
@@ -826,15 +827,18 @@ export class Manager {
     });
   }
 
-  /** The master is always `project.masterKey`: `storeMaster` writes it before its step completes. */
+  /**
+   * Draws the text over this job's master and makes the result the
+   * project's video: master, export and poster are pointed at in one write,
+   * so the project never names a master whose export wasn't made.
+   */
   private static async collectFfmpeg(
     job: VideoJobDoc,
     step: RenderStepDoc,
     scratch: string
   ): Promise<void> {
     const project = await Manager.projectOf(job);
-    const masterKey = project.masterKey;
-    if (!masterKey) throw new PermanentError("No master to overlay");
+    const masterKey = await Manager.masterOf(job, step);
 
     const storage = getStorage();
     const masterPath = join(scratch, "master.mp4");
@@ -859,9 +863,25 @@ export class Manager {
       storage.putFile(exportKey, exportPath, "video/mp4"),
       storage.putFile(posterKey, posterPath, "image/jpeg"),
     ]);
-    await ProjectRepo.setOutputs(project._id, { exportKey, posterKey });
+    await ProjectRepo.setOutputs(project._id, { masterKey, exportKey, posterKey });
     if (!project.overlayConfig && style) await ProjectRepo.setOverlay(project._id, style);
     await Manager.completeStep(job, step, { artifactKey: exportKey });
+  }
+
+  /**
+   * The master an overlay step draws on. A paid render's is the output of
+   * its last edit step before this one. A re-export has no edit step: its
+   * FFmpeg step comes first, and its master is the job's source, which was
+   * the project's master when the redraw was claimed.
+   */
+  private static async masterOf(job: VideoJobDoc, step: RenderStepDoc): Promise<string> {
+    const steps = await StepRepo.listByJob(job._id);
+    if (steps[0]?._id.equals(step._id)) return job.sourceVideoKey;
+    const edit = steps.findLast(
+      (s) => s.stepIndex < step.stepIndex && s.type === renderStepTypeSchema.enum.edit
+    );
+    if (!edit?.artifactKey) throw new PermanentError("No master to overlay");
+    return edit.artifactKey;
   }
 
   private static async completeJob(job: RenderJobDoc, steps: RenderStepDoc[]): Promise<void> {

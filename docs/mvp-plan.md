@@ -165,7 +165,7 @@ Same output, now durable, resumable and safe to run concurrently. Still no UI.
 - [ ] `Storage` interface in `server/src/storage/`: R2 via the S3 SDK in prod (zero egress — every share link is egress), local disk in dev and tests
 - [ ] Mongoose schemas for the eight collections, including `sheetKeys[4]` / `status` / `generation` / `consent` on characters and `actualPrompt` on renderSteps. `renderJobs`, `renderSteps` and `creditLedger` get five files — no router
 - [ ] One slice per model — router, manager, repo, model, types, validation — with its tests
-- [ ] Three BullMQ queues — renders at `VENDOR_MAX_CONCURRENCY` (env, starts at 2), finalize at cpu count, reexport at 2
+- [ ] Three BullMQ queues — renders at `VENDOR_MAX_CONCURRENCY` (env, starts at 2), finalize at cpu count minus 2, reexport at 2
 - [ ] Encode the Santa template as a pipeline document by hand; drive the worker from it
 - [ ] Prompt builder: `edit.txt` + resolved reference order → the prompt, at run time. `Image 1..4`, `Video 1`, no `@`
 - [ ] Webhook endpoint with `express.raw()`: verify fal's ED25519 signature, mark the step, enqueue finalize, return 200. Nothing slow inside it
@@ -178,7 +178,7 @@ Same output, now durable, resumable and safe to run concurrently. Still no UI.
 
 Before any public UI. An unmetered generate button drains your vendor balance in a weekend.
 
-- [ ] Credit ledger with atomic guarded deduction, modelling reserve → capture or release. The vendor returns an estimate at submit, not a final charge
+- [ ] Credit ledger with atomic guarded deduction, modelling reserve → capture or release. The vendor returns an estimate at submit, not a final charge. A free re-export is also a `render` job: tell it apart by its first step being `ffmpeg` (no edit step), and never reserve or capture for it
 - [ ] Per-template cost resolved once at authoring time from the vendor rate, stored on the template. Wan bills output seconds only: prime $0.068 / $0.14 / $0.28 at 480p / 720p / 1080p
 - [ ] Refund on vendor_failed, nsfw, timeout and duration_mismatch — fal does not bill a failed request. Partial refund on ffmpeg_error, where the paid call already succeeded
 - [ ] Charge credits for every sheet (~$0.14 cost); no free redo (decided 2026-09-25). Open: whether the first sheet is free — decide after the demographics batch

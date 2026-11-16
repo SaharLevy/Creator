@@ -15,12 +15,16 @@ const app = createApp();
 beforeEach(() => {
   setProvider(new FakeProvider());
   finalizeQ.length = 0;
-  setQueuesForTest({ add: async () => undefined }, { add: async (_n, d) => finalizeQ.push(d) });
+  setQueuesForTest({
+    renders: { add: async () => undefined },
+    finalize: { add: async (_n, d) => finalizeQ.push(d) },
+    reExport: { add: async () => undefined },
+  });
 });
 
 afterAll(() => {
   setProvider(null);
-  setQueuesForTest(null, null);
+  setQueuesForTest(null);
 });
 
 async function submittedStep(vendorRequestId: string) {

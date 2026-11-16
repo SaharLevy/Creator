@@ -19,9 +19,10 @@ import { objectId } from "./utils/validators.js";
 /**
  * Queue entrypoint. Three workers on three queues: `renders` submits paid
  * vendor calls and is capped at VENDOR_MAX_CONCURRENCY (an env var — it is
- * how throughput gets bought); `finalize` runs FFmpeg and is capped at the
- * core count; `reexport` is the free text redraw, the same collect as
- * `finalize` on a couple of slots of its own. A reconciler tick sweeps for
+ * how throughput gets bought); `finalize` runs FFmpeg; `reexport` is the
+ * free text redraw, the same collect as `finalize` on a couple of slots of
+ * its own. The two FFmpeg pools share the cores between them, so a redraw
+ * gets CPU rather than only a queue slot. A reconciler tick sweeps for
  * steps the webhook never reported (also how a dev machine with no public
  * URL gets its results), work orphaned by a failed write or a lost queue
  * entry, and characters past their retention window.
@@ -33,7 +34,7 @@ await connectDB();
 const connection = redisConnection();
 
 const vendorConcurrency = Number(process.env.VENDOR_MAX_CONCURRENCY ?? 2);
-const finalizeConcurrency = availableParallelism();
+const finalizeConcurrency = Math.max(1, availableParallelism() - REEXPORT_CONCURRENCY);
 
 const renders = new Worker<RendersJob>(
   QUEUE_RENDERS,

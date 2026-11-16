@@ -46,17 +46,17 @@ beforeEach(() => {
   rendersQ.length = 0;
   finalizeQ.length = 0;
   reExportQ.length = 0;
-  setQueuesForTest(
-    { add: async (_n, payload) => rendersQ.push(payload) },
-    { add: async (_n, payload) => finalizeQ.push(payload) },
-    { add: async (_n, payload) => reExportQ.push(payload) }
-  );
+  setQueuesForTest({
+    renders: { add: async (_n, payload) => rendersQ.push(payload) },
+    finalize: { add: async (_n, payload) => finalizeQ.push(payload) },
+    reExport: { add: async (_n, payload) => reExportQ.push(payload) },
+  });
 });
 
 afterAll(() => {
   setProvider(null);
   setStorage(null);
-  setQueuesForTest(null, null);
+  setQueuesForTest(null);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -258,17 +258,6 @@ describe("updateOverlay", () => {
     await Repo.setStatus(project._id, "complete");
     return project;
   }
-
-  it("refuses to finish for free a render that failed after its master was stored", async () => {
-    const project = await makeRenderedProject();
-    await Project.updateOne({ _id: project._id }, { exportKey: null, status: "failed" });
-
-    await expect(
-      Manager.updateOverlay(project._id, userId, { overlayConfig: look })
-    ).rejects.toMatchObject({ code: "export_not_ready" });
-    expect(await RenderJob.countDocuments({ projectId: project._id })).toBe(1);
-    expect(reExportQ).toEqual([]);
-  });
 
   it("creates one re-export job when two overlay edits race", async () => {
     const project = await makeRenderedProject();

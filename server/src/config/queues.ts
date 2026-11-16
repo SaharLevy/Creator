@@ -92,12 +92,16 @@ export function enqueueReExport(payload: FinalizeJob): Promise<unknown> {
   return reExport.add("collect", payload);
 }
 
-export function setQueuesForTest(
-  r: Enqueuer<RendersJob> | null,
-  f: Enqueuer<FinalizeJob> | null,
-  x: Enqueuer<FinalizeJob> | null = null
-): void {
-  rendersOverride = r;
-  finalizeOverride = f;
-  reExportOverride = x;
+/** One fake per queue, all required, so a queue added later can't be left talking to Redis. */
+export interface QueueFakes {
+  renders: Enqueuer<RendersJob>;
+  finalize: Enqueuer<FinalizeJob>;
+  reExport: Enqueuer<FinalizeJob>;
+}
+
+/** Installs the fakes; `null` puts the real queues back. */
+export function setQueuesForTest(fakes: QueueFakes | null): void {
+  rendersOverride = fakes?.renders ?? null;
+  finalizeOverride = fakes?.finalize ?? null;
+  reExportOverride = fakes?.reExport ?? null;
 }

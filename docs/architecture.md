@@ -465,6 +465,10 @@ This is the free path. If the request tries to change a field marked `diegetic` 
 
 On a draft the overlay route only saves. Once there is a master it claims the project as `rendering` and creates a **re-export job**: a render job with one FFmpeg step and no vendor call, on its own `reexport` queue. The client polls `/status` exactly as for a render. A failed redraw marks the project `failed` (`ffmpeg_error`); the previous export stays where it was and the share link keeps working.
 
+`masterKey` only ever names a master whose export was made: the edit step records its master on the step, and the overlay step points the project at master, export and poster in one write. A paid render that fails after its edit step therefore leaves the project on its last good video, and the free path can never finish a render that was refunded.
+
+The answers (`fieldValues`) and `overlayConfig` a render or redraw was started with are saved when it starts and are kept if it fails, so for a while the project and share pages can show words the video doesn't contain. The project says `failed`, and the next render or redraw makes them match. Decided 2026-11-16: no money moves through this (diegetic text only changes in a paid render), so it isn't worth a pending-answers field.
+
 ### Why the share page is server-rendered _[trap]_
 
 WhatsApp, iMessage and Facebook fetch the URL and read its Open Graph tags to build a preview card. They don't run JavaScript. A client-rendered React page hands them an empty shell, so the link arrives as a bare blue URL with no thumbnail — and the thumbnail is what makes 200 guests tap it. Server-render `/s/:slug` with real `og:title`, `og:image` and `og:video`. The one page where rendering strategy is a growth decision rather than a preference.
@@ -540,8 +544,8 @@ The free text redraw gets a third queue. It is the same FFmpeg collect as `final
 
 ```
 renders:  concurrency = VENDOR_MAX_CONCURRENCY
-finalize: concurrency = os.cpus().length
-reexport: concurrency = 2
+finalize: concurrency = os.cpus().length - 2   (at least 1)
+reexport: concurrency = 2                      (the two share the cores)
 ```
 
 One extra line of setup, and it removes a whole category of "why is everything slow" days.

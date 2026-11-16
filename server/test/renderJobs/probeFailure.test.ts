@@ -75,10 +75,11 @@ beforeEach(() => {
   setProvider(fake);
   rendersQ.length = 0;
   finalizeQ.length = 0;
-  setQueuesForTest(
-    { add: async (_n, payload) => rendersQ.push(payload) },
-    { add: async (_n, payload) => finalizeQ.push(payload) }
-  );
+  setQueuesForTest({
+    renders: { add: async (_n, payload) => rendersQ.push(payload) },
+    finalize: { add: async (_n, payload) => finalizeQ.push(payload) },
+    reExport: { add: async () => undefined },
+  });
   jest.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -89,7 +90,7 @@ afterEach(() => {
 afterAll(() => {
   setProvider(null);
   setStorage(null);
-  setQueuesForTest(null, null);
+  setQueuesForTest(null);
   rmSync(dir, { recursive: true, force: true });
 });
 

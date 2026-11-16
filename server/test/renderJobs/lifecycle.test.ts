@@ -141,17 +141,18 @@ beforeEach(async () => {
   setProvider(fake);
   rendersQ.length = 0;
   finalizeQ.length = 0;
-  setQueuesForTest(
-    { add: async (_n, payload) => rendersQ.push(payload) },
-    { add: async (_n, payload) => finalizeQ.push(payload) }
-  );
+  setQueuesForTest({
+    renders: { add: async (_n, payload) => rendersQ.push(payload) },
+    finalize: { add: async (_n, payload) => finalizeQ.push(payload) },
+    reExport: { add: async () => undefined },
+  });
   await storage.putFile("templates/santa/source.mp4", join(dir, "source.mp4"), "video/mp4");
 });
 
 afterAll(() => {
   setProvider(null);
   setStorage(null);
-  setQueuesForTest(null, null);
+  setQueuesForTest(null);
 });
 
 async function makeTemplate() {
