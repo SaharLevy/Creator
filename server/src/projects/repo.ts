@@ -15,6 +15,7 @@ import type {
   OverlayConfig,
   ProjectDoc,
   ProjectOutputs,
+  UpdateOverlayBody,
 } from "./types.js";
 
 export class Repo {
@@ -99,12 +100,67 @@ export class Repo {
   /**
    * Moves the project to `rendering` only if it isn't already, in one write,
    * so two clicks on the paid button can't start two jobs. `null` means a
-   * render is already running.
+   * render is already running. New answers are saved in the same write, so
+   * they are stored only if this render is the one that starts.
    */
-  static claimForRender(id: Types.ObjectId, userId: Types.ObjectId): Promise<ProjectDoc | null> {
+  static claimForRender(
+    id: Types.ObjectId,
+    userId: Types.ObjectId,
+    fieldValues?: FieldValues
+  ): Promise<ProjectDoc | null> {
     return Project.findOneAndUpdate(
       { _id: id, userId, status: { $ne: projectStatusSchema.enum.rendering } },
-      { status: projectStatusSchema.enum.rendering, failureCode: null },
+      {
+        status: projectStatusSchema.enum.rendering,
+        failureCode: null,
+        ...(fieldValues && { fieldValues }),
+      },
+      { returnDocument: "after" }
+    ).exec();
+  }
+
+  /**
+   * A draft's overlay: nothing to redraw yet, so it is only saved. `null`
+   * means a render claimed the project, or finished one, after the manager's
+   * check.
+   */
+  static updateOverlay(
+    id: Types.ObjectId,
+    userId: Types.ObjectId,
+    { overlayConfig, fieldValues }: UpdateOverlayBody
+  ): Promise<ProjectDoc | null> {
+    return Project.findOneAndUpdate(
+      {
+        _id: id,
+        userId,
+        masterKey: null,
+        status: { $ne: projectStatusSchema.enum.rendering },
+      },
+      { overlayConfig, ...(fieldValues && { fieldValues }) },
+      { returnDocument: "after" }
+    ).exec();
+  }
+
+  /**
+   * Saves the overlay and moves the project to `rendering` for the redraw,
+   * in one write. Only over the master the manager checked the answers
+   * against: a render that finished in between wrote a new one, and its
+   * answers must not be overwritten. `null` means that, or a render running.
+   */
+  static claimForOverlay(
+    id: Types.ObjectId,
+    userId: Types.ObjectId,
+    masterKey: string,
+    { overlayConfig, fieldValues }: UpdateOverlayBody
+  ): Promise<ProjectDoc | null> {
+    return Project.findOneAndUpdate(
+      { _id: id, userId, masterKey, status: { $ne: projectStatusSchema.enum.rendering } },
+      {
+        overlayConfig,
+        ...(fieldValues && { fieldValues }),
+        status: projectStatusSchema.enum.rendering,
+        failureCode: null,
+      },
       { returnDocument: "after" }
     ).exec();
   }

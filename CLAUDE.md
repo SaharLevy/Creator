@@ -39,7 +39,7 @@ CreatorApp/
   server/
     src/
       index.ts           HTTP entrypoint (listens); app.ts builds the app
-      worker.ts          queue entrypoint — same codebase, two BullMQ workers + reconciler
+      worker.ts          queue entrypoint — same codebase, three BullMQ workers + reconciler
       config/            db.ts, queues.ts
       utils/             validate.ts, errorHandler.ts, customErrors.ts, validators.ts, download.ts
       video/             VideoProvider + adapters (server only); getProvider()
@@ -119,6 +119,12 @@ lives in the dev adapter it imitates (`DiskStorage`), not in the manager.
   `includes` globs need the `**/` prefix or they silently match nothing.
 - Every slice ships with its tests. After a slice: the `tester` agent writes
   them, then the `reviewer` agent reads slice and tests together.
+- **Tests are risk-only** (decided 2026-11-16). Test what costs money or data
+  when it breaks: claims and races, the job lifecycle, the reconciler, the
+  webhook, ownership scoping, the free/paid boundary. Everything else gets
+  one happy-path test per route — no test per validation 400, none for
+  response shapes. A PR's test lines stay at or under its source lines. A
+  review round adds a test only when it reproduces a real bug.
 
 ## Review loop
 

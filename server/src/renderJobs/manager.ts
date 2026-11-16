@@ -13,7 +13,7 @@ import {
 import type { Types } from "mongoose";
 import { Repo as CharacterRepo } from "../characters/repo.js";
 import type { CharacterDoc } from "../characters/types.js";
-import { enqueueFinalize, enqueueRender } from "../config/queues.js";
+import { enqueueFinalize, enqueueReExport, enqueueRender } from "../config/queues.js";
 import { isLocalProcessFailure } from "../media/exec.js";
 import { type OverlaySpec, posterFrame, renderExport } from "../media/overlay.js";
 import { probeDuration } from "../media/probe.js";
@@ -195,6 +195,44 @@ export class Manager {
       }))
     );
     await enqueueRender({ jobId: toIdString(job._id) });
+    return job;
+  }
+
+  /**
+   * The free redraw, called after `ProjectRepo.claimForOverlay` moved the
+   * project to `rendering`. A job with one step: the pipeline's last FFmpeg
+   * step, under its own index so collect finds that step's overlay defaults.
+   * No vendor call, so the step is handed to collect at once, on the
+   * `reexport` queue. `characters` is copied from the project's newest job:
+   * a re-export sends no faces, and the record still says whose are in it.
+   * The job is marked `processing` here, since no vendor submit will do it.
+   * Same recovery as `createVideoJob`; a step left `queued` or a lost queue
+   * entry is picked up by `reconcile` and collected on `finalize` instead.
+   */
+  static async createReExportJob(project: ProjectDoc): Promise<VideoJobDoc> {
+    if (!project.masterKey) throw new Error(`Project ${project._id} has no master to redraw`);
+    const stepIndex = project.pipelineSnapshot.steps.findLastIndex(
+      (s) => s.type === renderStepTypeSchema.enum.ffmpeg
+    );
+    if (stepIndex < 0) throw new Error(`Project ${project._id} has no overlay step`);
+    const previous = await Repo.findLatestByProject(project._id, project.userId);
+    const job = await Repo.createVideoJob({
+      projectId: project._id,
+      userId: project.userId,
+      provider: getProvider().name,
+      sourceVideoKey: project.masterKey,
+      characters: previous.characters.map((c) => ({
+        characterId: c.characterId,
+        sheetKeys: [...c.sheetKeys],
+      })),
+    });
+    const [step] = await StepRepo.createMany([
+      { jobId: job._id, stepIndex, type: renderStepTypeSchema.enum.ffmpeg },
+    ]);
+    if (step && (await StepRepo.handToFinalize(step._id))) {
+      await enqueueReExport({ stepId: toIdString(step._id) });
+    }
+    await Repo.markProcessing(job._id);
     return job;
   }
 

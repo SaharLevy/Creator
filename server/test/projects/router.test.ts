@@ -66,6 +66,7 @@ const POSTER = Buffer.from("poster-bytes");
 
 const rendersQ: RendersJob[] = [];
 const finalizeQ: FinalizeJob[] = [];
+const reExportQ: FinalizeJob[] = [];
 let dir: string;
 let storage: DiskStorage;
 
@@ -80,9 +81,11 @@ beforeEach(() => {
   setProvider(new FakeProvider());
   rendersQ.length = 0;
   finalizeQ.length = 0;
+  reExportQ.length = 0;
   setQueuesForTest(
     { add: async (_n, payload) => rendersQ.push(payload) },
-    { add: async (_n, payload) => finalizeQ.push(payload) }
+    { add: async (_n, payload) => finalizeQ.push(payload) },
+    { add: async (_n, payload) => reExportQ.push(payload) }
   );
 });
 
@@ -872,5 +875,99 @@ describe("GET /api/projects/files/:token", () => {
     rmSync(dotRoot, { recursive: true, force: true });
     expect(res.status).toBe(200);
     expect(res.body).toEqual(EXPORT);
+  });
+});
+
+describe("PATCH /:id/overlay and the answers a render carries", () => {
+  const look = {
+    font: "playfair",
+    color: "#FFFFFF",
+    position: overlayPositionSchema.enum.centre,
+    showAt: 2,
+  };
+
+  function updateOverlay(cookie: string, id: string, body: object) {
+    return request(app).patch(`/api/projects/${id}/overlay`).set("Cookie", cookie).send(body);
+  }
+
+  it("saves the look and the words of a rendered project and queues one redraw", async () => {
+    const { user, cookie } = await signedIn();
+    const project = await makeProject(user._id);
+    await finishRender(cookie, project);
+
+    const res = await updateOverlay(cookie, project._id.toHexString(), {
+      overlayConfig: look,
+      fieldValues: { name: "Noa", message: "Merry Xmas" },
+    });
+
+    expect(res.status).toBe(200);
+    const body = projectSchema.parse(res.body);
+    expect(body.status).toBe(projectStatusSchema.enum.rendering);
+    expect(body.overlayConfig).toEqual(look);
+    expect(body.fieldValues.name).toBe("Noa");
+    expect(reExportQ).toHaveLength(1);
+    expect(await RenderJob.countDocuments({ projectId: project._id })).toBe(2);
+  });
+
+  it("refuses a changed diegetic field with 409, and saves it through a paid render", async () => {
+    const { user, cookie } = await signedIn();
+    const project = await makeProject(user._id);
+    const id = project._id.toHexString();
+    await finishRender(cookie, project);
+    await Project.updateOne(
+      { _id: project._id },
+      { "pipelineSnapshot.fieldSchema.1.kind": fieldKindSchema.enum.diegetic }
+    );
+    const answers = { name: "Noam", message: "New sign" };
+
+    const free = await updateOverlay(cookie, id, { overlayConfig: look, fieldValues: answers });
+
+    expect(free.status).toBe(409);
+    expect(free.body.code).toBe(errorCodeSchema.enum.diegetic_change);
+    expect(free.body.details).toEqual(["message: part of the video"]);
+    const untouched = await Project.findById(project._id).orFail();
+    expect(untouched.fieldValues.get("message")).toBe("Merry Xmas");
+    expect(untouched.overlayConfig).toBeNull();
+    expect(untouched.status).toBe(projectStatusSchema.enum.complete);
+    expect(reExportQ).toEqual([]);
+
+    const paid = await render(cookie, id).send({ fieldValues: answers });
+
+    expect(paid.status).toBe(202);
+    const saved = await Project.findById(project._id).orFail();
+    expect(saved.fieldValues.get("message")).toBe("New sign");
+  });
+
+  it("leaves a render's new answers unsaved when the render is refused", async () => {
+    const { user, cookie } = await signedIn();
+    const project = await makeProject(user._id);
+    const id = project._id.toHexString();
+    await render(cookie, id);
+
+    const second = await render(cookie, id).send({
+      fieldValues: { name: "Noam", message: "Changed" },
+    });
+
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe(errorCodeSchema.enum.render_in_progress);
+    const row = await Project.findById(project._id).orFail();
+    expect(row.fieldValues.get("message")).toBe("Merry Xmas");
+  });
+
+  it("answers another user's project with 404 and changes nothing", async () => {
+    const owner = await signedIn("owner@example.com");
+    const other = await signedIn("other@example.com");
+    const project = await makeProject(owner.user._id);
+    await finishRender(owner.cookie, project);
+
+    const res = await updateOverlay(other.cookie, project._id.toHexString(), {
+      overlayConfig: look,
+    });
+
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe(errorCodeSchema.enum.project_not_found);
+    const row = await Project.findById(project._id).orFail();
+    expect(row.overlayConfig).toBeNull();
+    expect(reExportQ).toEqual([]);
   });
 });

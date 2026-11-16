@@ -53,7 +53,7 @@ Credits rather than per-video pricing, because a 30-second edit costs you far mo
 - He hits generate. A modal shows live status for about thirty seconds, then says he can close the tab — it'll be on his projects page and he'll get an email. Costs a render
 Credits deducted atomically, job created, queued. Worker picks it up when a concurrency slot frees, sends source video plus the four panels plus the prompt, stores the vendor request id. Webhook fires on completion; a cron sweep catches anything stuck. The brief live status matters — being dumped on an empty dashboard right after paying feels like the money vanished.
 - Email arrives. His projects page lists every video he's ordered; this one says complete. He changes the name colour and re-exports twice. Free
-Re-export is FFmpeg over the stored master — no AI, no queue slot, no charge, about two seconds. The projects page is the home for status, download, re-export and the share link, and it removes any need for a fragile "don't leave this page" screen.
+Re-export is FFmpeg over the stored master — no AI, no vendor slot, no charge, about two seconds. It is a job on its own `reexport` queue, so it never waits behind paid work. The projects page is the home for status, download, re-export and the share link, and it removes any need for a fragile "don't leave this page" screen.
 - He sends one link to the family group chat. Three cousins want one. Free
 Stable slug on the project so the link survives re-renders. Server-rendered with Open Graph tags, or WhatsApp shows a bare URL with no thumbnail — and the thumbnail is what makes people tap.
 
@@ -165,7 +165,7 @@ Same output, now durable, resumable and safe to run concurrently. Still no UI.
 - [ ] `Storage` interface in `server/src/storage/`: R2 via the S3 SDK in prod (zero egress — every share link is egress), local disk in dev and tests
 - [ ] Mongoose schemas for the eight collections, including `sheetKeys[4]` / `status` / `generation` / `consent` on characters and `actualPrompt` on renderSteps. `renderJobs`, `renderSteps` and `creditLedger` get five files — no router
 - [ ] One slice per model — router, manager, repo, model, types, validation — with its tests
-- [ ] Two BullMQ queues — renders at `VENDOR_MAX_CONCURRENCY` (env, starts at 2), finalize at cpu count
+- [ ] Three BullMQ queues — renders at `VENDOR_MAX_CONCURRENCY` (env, starts at 2), finalize at cpu count, reexport at 2
 - [ ] Encode the Santa template as a pipeline document by hand; drive the worker from it
 - [ ] Prompt builder: `edit.txt` + resolved reference order → the prompt, at run time. `Image 1..4`, `Video 1`, no `@`
 - [ ] Webhook endpoint with `express.raw()`: verify fal's ED25519 signature, mark the step, enqueue finalize, return 200. Nothing slow inside it

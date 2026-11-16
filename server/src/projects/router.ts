@@ -54,8 +54,17 @@ projectsRouter.patch(
 projectsRouter.post(
   "/:id/render",
   validate(validation.requestRender, async (req, res) => {
-    const job = await Manager.requestRender(req.params.id, userIdOf(req));
+    const job = await Manager.requestRender(req.params.id, userIdOf(req), req.body.fieldValues);
     res.status(StatusCodes.ACCEPTED).json(RenderJobManager.toStatusResponse(job));
+  })
+);
+
+/** The free path. A project with a video comes back `rendering` while the text is redrawn. */
+projectsRouter.patch(
+  "/:id/overlay",
+  validate(validation.updateOverlay, async (req, res) => {
+    const project = await Manager.updateOverlay(req.params.id, userIdOf(req), req.body);
+    res.status(StatusCodes.OK).json(await Manager.toResponse(project));
   })
 );
 

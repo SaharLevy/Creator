@@ -1,10 +1,11 @@
 import { availableParallelism } from "node:os";
-import { Worker } from "bullmq";
+import { type Job, Worker } from "bullmq";
 import { Manager as CharacterManager } from "./characters/manager.js";
 import { connectDB } from "./config/db.js";
 import {
   type FinalizeJob,
   QUEUE_FINALIZE,
+  QUEUE_REEXPORT,
   QUEUE_RENDERS,
   type RendersJob,
   redisConnection,
@@ -16,15 +17,17 @@ import { messageOf } from "./utils/messageOf.js";
 import { objectId } from "./utils/validators.js";
 
 /**
- * Queue entrypoint. Two workers on two queues: `renders` submits paid
+ * Queue entrypoint. Three workers on three queues: `renders` submits paid
  * vendor calls and is capped at VENDOR_MAX_CONCURRENCY (an env var — it is
  * how throughput gets bought); `finalize` runs FFmpeg and is capped at the
- * core count. A reconciler tick sweeps for steps the webhook never
- * reported (also how a dev machine with no public URL gets its results),
- * work orphaned by a failed write or a lost queue entry, and characters
- * past their retention window.
+ * core count; `reexport` is the free text redraw, the same collect as
+ * `finalize` on a couple of slots of its own. A reconciler tick sweeps for
+ * steps the webhook never reported (also how a dev machine with no public
+ * URL gets its results), work orphaned by a failed write or a lost queue
+ * entry, and characters past their retention window.
  */
 const RECONCILE_EVERY_MS = 60 * 1000;
+const REEXPORT_CONCURRENCY = 2;
 
 await connectDB();
 const connection = redisConnection();
@@ -40,15 +43,22 @@ const renders = new Worker<RendersJob>(
   { connection, concurrency: vendorConcurrency }
 );
 
-const finalize = new Worker<FinalizeJob>(
-  QUEUE_FINALIZE,
-  async (job) => {
-    await RenderJobManager.collectStep(objectId.parse(job.data.stepId));
-  },
-  { connection, concurrency: finalizeConcurrency }
-);
+/** `finalize` and `reexport` do the same work; only their slots differ. */
+async function collect(job: Job<FinalizeJob>): Promise<void> {
+  await RenderJobManager.collectStep(objectId.parse(job.data.stepId));
+}
 
-for (const w of [renders, finalize]) {
+const finalize = new Worker<FinalizeJob>(QUEUE_FINALIZE, collect, {
+  connection,
+  concurrency: finalizeConcurrency,
+});
+
+const reExport = new Worker<FinalizeJob>(QUEUE_REEXPORT, collect, {
+  connection,
+  concurrency: REEXPORT_CONCURRENCY,
+});
+
+for (const w of [renders, finalize, reExport]) {
   w.on("failed", (job, err) => console.error(`[${w.name}] job ${job?.id} failed: ${err.message}`));
   w.on("error", (err) => console.error(`[${w.name}] ${err.message}`));
 }
@@ -86,11 +96,13 @@ const reconciler = setInterval(() => {
   });
 }, RECONCILE_EVERY_MS);
 
-console.log(`Worker up: renders x${vendorConcurrency}, finalize x${finalizeConcurrency}`);
+console.log(
+  `Worker up: renders x${vendorConcurrency}, finalize x${finalizeConcurrency}, reexport x${REEXPORT_CONCURRENCY}`
+);
 
 async function shutdown(): Promise<void> {
   clearInterval(reconciler);
-  await Promise.all([renders.close(), finalize.close()]);
+  await Promise.all([renders.close(), finalize.close(), reExport.close()]);
   await connection.quit();
   process.exit(0);
 }

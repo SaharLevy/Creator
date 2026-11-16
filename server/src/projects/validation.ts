@@ -1,4 +1,9 @@
-﻿import { createProjectBodySchema, updateProjectBodySchema } from "@creator/shared";
+﻿import {
+  createProjectBodySchema,
+  requestRenderBodySchema,
+  updateOverlayBodySchema,
+  updateProjectBodySchema,
+} from "@creator/shared";
 import { z } from "zod";
 import {
   emptyObject,
@@ -20,7 +25,8 @@ export const validation = {
   },
   findById: { params: idParams, body: z.object({}), query: z.object({}) },
   updateFieldValues: { params: idParams, body: updateProjectBodySchema, query: z.object({}) },
-  requestRender: { params: idParams, body: z.object({}), query: z.object({}) },
+  requestRender: { params: idParams, body: requestRenderBodySchema, query: z.object({}) },
+  updateOverlay: { params: idParams, body: updateOverlayBodySchema, query: z.object({}) },
   findLatestByProject: { params: idParams, body: z.object({}), query: z.object({}) },
   downloadUrl: { params: idParams, body: z.object({}), query: z.object({}) },
   deleteProject: { params: idParams, body: z.object({}), query: z.object({}) },
