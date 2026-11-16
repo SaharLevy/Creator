@@ -173,13 +173,13 @@ One user's video. This is the thing they own and the thing the projects page lis
 |---|---|---|
 | userId _[index]_ | Owner | Listing their projects is the most common query in the app. |
 | templateId / templateVersion _[trap]_ | Which template, which version | Records what this was built from, so you can answer "how many projects are still on v1" without digging through pipeline objects. |
-| pipelineSnapshot[] _[trap]_ | A copy of the recipe | Duplicated data, on purpose. In March they render and share a link with 200 guests. In June you improve the template. In July they hit re-render — without the snapshot they'd get a different video, and you couldn't reproduce the original if they complained. Same reason an invoice stores the price paid instead of pointing at today's price. |
+| pipelineSnapshot[] _[trap]_ | A copy of the recipe | Duplicated data, on purpose. In March they render and share a link with 200 guests. In June you improve the template. In July they hit re-render — without the snapshot they'd get a different video, and you couldn't reproduce the original if they complained. Same reason an invoice stores the price paid instead of pointing at today's price. Holds `fieldSchema` too, so editing a draft is checked against the fields this project's prompts and `lineFields` were written for. |
 | characterIds[] | Who's in it | An array from day one, with one id in it for MVP. Order matters — the prompt refers to `{{face:0}}` and `{{face:1}}` — and a two-person template later is a data change, not a schema change. |
 | fieldValues | `{ name: "Noam" }` | What they typed. Keys match `fieldSchema[].key`. A loose object rather than fixed columns, because every template asks for different things. The only copy of the words — the overlay reads them from here too. |
 | overlayConfig | Font, colour, position, showAt | How the free layer looks. Change anything here and FFmpeg redraws over the existing master — no AI, no charge, about two seconds. Null until the first render fills it from the template's defaults. No text: the words are `fieldValues`, placed by the template's `lineFields`. |
 | masterKey | Storage key | The model's raw output, no text on it. Never modified. Every export is built from this. |
 | exportKey | Storage key | Master plus text. Overwritten each time they edit the overlay. This is what they think the video is. |
-| posterKey | Storage key | One frame of the export. The share page needs a thumbnail before the video loads, and WhatsApp needs an image for its link card. |
+| posterKey | Storage key | One frame of the export. The share page needs a thumbnail before the video loads, and WhatsApp needs an image for its link card. Leaves the API as `posterUrl`, a signed URL; a better thumbnail later only changes the file written here. |
 | shareSlug _[index]_ | `noam-3fa9c1d2e4b70a6c` | The public link. Random suffix — eight bytes (64 bits) — for two reasons: two people called Noam will collide, and without it anyone could guess strangers' URLs by typing common names. Lives on the project, not the job, so re-rendering doesn't break a link already sent to 200 people. The name stays in the URL on purpose: it is drawn on the video the link opens. A collision retries with a new suffix instead of failing. |
 | status | `draft \| rendering \| complete \| failed` | What the projects page shows. Copied from the latest job so listing twenty projects is one query instead of twenty-one. |
 | failureCode | Enum or null | Why the last job failed, same codes as the job. Written together with `status`, so it clears on the next change. |
@@ -482,6 +482,7 @@ Vendors retry when they don't get a fast 200 — including when your handler suc
                  POST /:id/render      ← costs credits
                  PATCH /:id/overlay    ← free, 409 on diegetic
                  GET /:id/status · GET /:id/download · DELETE /:id
+                 GET /files/:token     ← dev only, ENABLE_DEV_DOWNLOAD
 /s/:shareSlug    server-rendered public page
 /api/share/:slug public project json
 /api/billing     packs · checkout-session · ledger · webhooks/stripe

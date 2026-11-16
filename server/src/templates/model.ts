@@ -90,4 +90,4 @@ const templateSchema = new Schema(
 );
 
 export const Template = model("Template", templateSchema);
-export { overlayDefaultsSchema, pipelineStepSchema, templateSchema };
+export { fieldSchema, overlayDefaultsSchema, pipelineStepSchema, templateSchema };

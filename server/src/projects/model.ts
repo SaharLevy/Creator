@@ -6,7 +6,7 @@ import {
   resolutionSchema,
 } from "@creator/shared";
 import { model, Schema } from "mongoose";
-import { pipelineStepSchema } from "../templates/model.js";
+import { fieldSchema, pipelineStepSchema } from "../templates/model.js";
 
 /**
  * How the free layer looks. Change anything here and FFmpeg redraws over
@@ -29,6 +29,8 @@ const overlayConfigSchema = new Schema(
  * March they render and share a link; in June the template improves; in
  * July they re-render — without this they would get a different video. Same
  * reason an invoice stores the price paid rather than pointing at today's.
+ * `fieldSchema` is in it so later edits are checked against the fields this
+ * project's `lineFields` and prompts were written for.
  */
 const pipelineSnapshotSchema = new Schema(
   {
@@ -39,6 +41,7 @@ const pipelineSnapshotSchema = new Schema(
     seed: { type: Number, required: true },
     audio: { type: Boolean, required: true },
     steps: { type: [pipelineStepSchema], required: true },
+    fieldSchema: { type: [fieldSchema], required: true },
   },
   { _id: false }
 );

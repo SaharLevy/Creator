@@ -74,6 +74,20 @@ export class Repo {
     return VideoJob.find({ projectId }).sort({ createdAt: -1 }).exec();
   }
 
+  /**
+   * The newest render of the user's project. Scoped by `userId` on the job,
+   * so someone else's project is the same 404 as one never rendered.
+   */
+  static findLatestByProject(
+    projectId: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<VideoJobDoc> {
+    return VideoJob.findOne({ projectId, userId })
+      .sort({ createdAt: -1 })
+      .orFail(() => new NotFoundError(errorCodeSchema.enum.render_job_not_found))
+      .exec();
+  }
+
   /** Jobs the reconciler checks for a lost queue entry. */
   static listActiveBefore(before: Date): Promise<RenderJobDoc[]> {
     return RenderJob.find<RenderJobDoc>({

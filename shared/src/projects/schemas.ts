@@ -27,13 +27,19 @@ export const overlayConfigSchema = z.object({
 });
 export type OverlayConfig = z.infer<typeof overlayConfigSchema>;
 
+/** The user's answers, keyed by the template's `fieldSchema[].key`. */
+export const fieldValuesSchema = z.record(z.string(), z.string());
+export type FieldValues = z.infer<typeof fieldValuesSchema>;
+
 /**
  * One couple's video — the thing they own and the thing the projects page
  * lists.
  *
  * `masterKey`, `exportKey` and `pipelineSnapshot` are absent: the master is
  * never shown, the export is reached through `GET /:id/download`, and the
- * snapshot is a server-side reproducibility record.
+ * snapshot is a server-side reproducibility record. The poster goes out as
+ * a short-lived signed URL, never its storage key, and is null until the
+ * first render finishes.
  *
  * `characterIds` order is load-bearing — the prompt refers to `{{face:0}}`,
  * `{{face:1}}` positionally.
@@ -47,9 +53,9 @@ export const projectSchema = z.object({
   templateId: objectIdString,
   templateVersion: z.number().int().positive(),
   characterIds: z.array(objectIdString).min(1),
-  fieldValues: z.record(z.string(), z.string()),
+  fieldValues: fieldValuesSchema,
   overlayConfig: overlayConfigSchema.nullable(),
-  posterKey: z.string().nullable(),
+  posterUrl: z.url().nullable(),
   shareSlug: z.string().min(1),
   status: projectStatusSchema,
   failureCode: failureCodeSchema.nullable(),
@@ -63,9 +69,15 @@ export const projectListSchema = z.array(projectSchema);
 export const createProjectBodySchema = z.object({
   templateId: objectIdString,
   characterIds: z.array(objectIdString).min(1),
-  fieldValues: z.record(z.string(), z.string()),
+  fieldValues: fieldValuesSchema,
 });
 export type CreateProjectBody = z.infer<typeof createProjectBodySchema>;
+
+/** The answers, editable until the first render bakes them in. */
+export const updateProjectBodySchema = z.object({
+  fieldValues: fieldValuesSchema,
+});
+export type UpdateProjectBody = z.infer<typeof updateProjectBodySchema>;
 
 /**
  * The free path. If the request touches a field marked `diegetic` the server
@@ -75,7 +87,7 @@ export type CreateProjectBody = z.infer<typeof createProjectBodySchema>;
  */
 export const updateOverlayBodySchema = z.object({
   overlayConfig: overlayConfigSchema,
-  fieldValues: z.record(z.string(), z.string()).optional(),
+  fieldValues: fieldValuesSchema.optional(),
 });
 export type UpdateOverlayBody = z.infer<typeof updateOverlayBodySchema>;
 

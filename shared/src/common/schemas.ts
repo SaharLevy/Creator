@@ -45,9 +45,10 @@ export const storageKeySchema = z.string().min(1);
  * Every error the server raises on purpose. The client switches on these,
  * so a code is never renamed once shipped; its human message lives on the
  * server (`utils/errorMessages.ts`) and can change freely. `internal` is the
- * generic 500 that hides anything unexpected. `render_job_not_found` and
- * `render_step_not_found` only reach the worker's logs; `forbidden`,
- * `rate_limited` and the like are for routes still being built.
+ * generic 500 that hides anything unexpected. `render_job_not_found` reaches
+ * the client only from a project's status before its first render;
+ * `render_step_not_found` only reaches the worker's logs. `rate_limited`
+ * and the like are for routes still being built.
  */
 export const errorCodeSchema = z.enum([
   "internal",
@@ -74,6 +75,9 @@ export const errorCodeSchema = z.enum([
   "bad_credentials",
   "asset_in_use",
   "upload_missing",
+  "project_rendered",
+  "export_not_ready",
+  "field_unknown",
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 
