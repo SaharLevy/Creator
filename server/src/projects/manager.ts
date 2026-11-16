@@ -149,7 +149,9 @@ export class Manager {
    * claimed as `rendering` and a re-export job redraws the text over it; the
    * client polls `/status` as it does for a render. A changed `diegetic`
    * field is refused there: that text is inside the video, and only a paid
-   * render changes it.
+   * render changes it. A master with no export is a render that failed at
+   * its overlay step; the free path must not finish what that render was
+   * refunded for, so it is refused too.
    */
   static async updateOverlay(
     id: Types.ObjectId,
@@ -169,6 +171,7 @@ export class Manager {
       if (!updated) throw new ConflictError(errorCodeSchema.enum.render_in_progress);
       return updated;
     }
+    if (!project.exportKey) throw new ConflictError(errorCodeSchema.enum.export_not_ready);
     if (update.fieldValues) checkNoDiegeticChange(project, update.fieldValues);
     const claimed = await Repo.claimForOverlay(id, userId, project.masterKey, update);
     if (!claimed) throw new ConflictError(errorCodeSchema.enum.render_in_progress);

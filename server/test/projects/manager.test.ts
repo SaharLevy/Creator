@@ -253,10 +253,22 @@ describe("updateOverlay", () => {
     await RenderJob.updateOne({ _id: job._id }, { status: "completed" });
     await Repo.setOutputs(project._id, {
       masterKey: `projects/${project._id}/${job._id}/master.mp4`,
+      exportKey: `projects/${project._id}/export.mp4`,
     });
     await Repo.setStatus(project._id, "complete");
     return project;
   }
+
+  it("refuses to finish for free a render that failed after its master was stored", async () => {
+    const project = await makeRenderedProject();
+    await Project.updateOne({ _id: project._id }, { exportKey: null, status: "failed" });
+
+    await expect(
+      Manager.updateOverlay(project._id, userId, { overlayConfig: look })
+    ).rejects.toMatchObject({ code: "export_not_ready" });
+    expect(await RenderJob.countDocuments({ projectId: project._id })).toBe(1);
+    expect(reExportQ).toEqual([]);
+  });
 
   it("creates one re-export job when two overlay edits race", async () => {
     const project = await makeRenderedProject();
