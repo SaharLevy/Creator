@@ -15,7 +15,7 @@ import { useMongo } from "../setup/mongo.js";
  * Whose fault a failed overlay is. ffmpeg that ran and exited with an error
  * rejected its input, and the job fails at once as `ffmpeg_error`; ffmpeg
  * that never started or was killed (the encode timeout) is ours, and the
- * collect is retried. `overlay.js` is mocked so a test can throw the exact
+ * claim is released and counted so the collect is retried. `overlay.js` is mocked so a test can throw the exact
  * error `execFile` would; otherwise it copies the master through as the
  * export. The mock has to be installed before the modules that import it
  * load, so they are imported below it, not at the top.
@@ -240,15 +240,15 @@ describe("ffmpeg failing on the overlay step", () => {
     ["was killed by the encode timeout", execError({ code: null, signal: "SIGKILL" })],
     ["was stopped by a signal it caught (exit 255)", execError({ code: 255, signal: null })],
     ["never started (ENOENT)", execError({ code: "ENOENT", signal: null })],
-  ])("leaves the claim held for a retry when ffmpeg %s", async (_, failure) => {
+  ])("releases the claim and counts a failure when ffmpeg %s", async (_, failure) => {
     const { project, job, step } = await ffmpegStepHandedOff();
     exportFailure = failure;
 
-    await expect(Manager.collectStep(step._id)).rejects.toBe(failure);
+    await Manager.collectStep(step._id);
 
-    const held = await StepRepo.findById(step._id);
-    expect(held.status).toBe("collecting");
-    expect(held.collectFailures).toBe(0);
+    const released = await StepRepo.findById(step._id);
+    expect(released.status).toBe("submitted");
+    expect(released.collectFailures).toBe(1);
     expect((await JobRepo.findById(job._id)).status).toBe("processing");
     expect((await ProjectRepo.findById(project._id, userId)).status).toBe("rendering");
   });

@@ -744,7 +744,7 @@ describe("overlay step", () => {
     return { project, job, step: ffmpeg };
   }
 
-  it("leaves the claim held on a storage error, and completes once the reconciler releases it", async () => {
+  it("releases the claim at once on a storage error, and completes on the next collect", async () => {
     const { project, job, step } = await ffmpegStepHandedOff();
     const putFile = storage.putFile.bind(storage);
     let failed = false;
@@ -756,19 +756,10 @@ describe("overlay step", () => {
       await putFile(key, path, type);
     });
 
-    await expect(Manager.collectStep(step._id)).rejects.toThrow("storage down");
+    await Manager.collectStep(step._id);
 
-    const held = await StepRepo.findById(step._id);
-    expect(held.status).toBe("collecting");
     expect((await JobRepo.findById(job._id)).status).toBe("processing");
     expect((await ProjectRepo.findById(project._id, userId)).status).toBe("rendering");
-
-    const now = new Date();
-    await RenderStep.updateOne(
-      { _id: step._id },
-      { claimedAt: new Date(now.getTime() - 11 * 60 * 1000) }
-    );
-    expect(await Manager.reconcile(now)).toMatchObject({ released: 1, stalled: 0 });
     const released = await StepRepo.findById(step._id);
     expect(released.status).toBe("submitted");
     expect(released.collectFailures).toBe(1);
