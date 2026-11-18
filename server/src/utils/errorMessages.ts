@@ -35,4 +35,5 @@ export const errorMessages: Record<ErrorCode, string> = {
   project_rendered: "The video is already made; its answers can't be edited here",
   export_not_ready: "The video is not ready yet",
   field_unknown: "This template has no such field",
+  diegetic_change: "That text is part of the video; changing it needs a new render",
 };

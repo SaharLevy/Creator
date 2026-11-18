@@ -8,6 +8,7 @@ export type {
   Project as ProjectResponse,
   ProjectStatus,
   PublicProject as PublicProjectResponse,
+  UpdateOverlayBody,
 } from "@creator/shared";
 
 export type ProjectDoc = HydratedDocument<InferSchemaType<typeof projectSchema>>;

@@ -22,10 +22,13 @@ import { useMongo } from "../setup/mongo.js";
  */
 let exportFailure: Error | null = null;
 let posterFailure: Error | null = null;
+let lastExport: ExportSpec | null = null;
 
 jest.unstable_mockModule("../../src/media/overlay.js", () => ({
+  FONTS: { playfair: "PlayfairDisplay.ttf" },
   renderExport: async (spec: ExportSpec) => {
     if (exportFailure) throw exportFailure;
+    lastExport = spec;
     await copyFile(spec.masterPath, spec.outPath);
   },
   posterFrame: async (_exportPath: string, outPath: string) => {
@@ -53,6 +56,7 @@ useMongo();
 let dir: string;
 const rendersQ: RendersJob[] = [];
 const finalizeQ: FinalizeJob[] = [];
+const reExportQ: FinalizeJob[] = [];
 const userId = new Types.ObjectId();
 
 /** The error `execFile` gives when the process exited, never started, or was killed. */
@@ -99,16 +103,19 @@ beforeEach(() => {
   setProvider(fake);
   rendersQ.length = 0;
   finalizeQ.length = 0;
-  setQueuesForTest(
-    { add: async (_n, payload) => rendersQ.push(payload) },
-    { add: async (_n, payload) => finalizeQ.push(payload) }
-  );
+  reExportQ.length = 0;
+  lastExport = null;
+  setQueuesForTest({
+    renders: { add: async (_n, payload) => rendersQ.push(payload) },
+    finalize: { add: async (_n, payload) => finalizeQ.push(payload) },
+    reExport: { add: async (_n, payload) => reExportQ.push(payload) },
+  });
 });
 
 afterAll(() => {
   setProvider(null);
   setStorage(null);
-  setQueuesForTest(null, null);
+  setQueuesForTest(null);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -244,5 +251,75 @@ describe("ffmpeg failing on the overlay step", () => {
     expect(held.collectFailures).toBe(0);
     expect((await JobRepo.findById(job._id)).status).toBe("processing");
     expect((await ProjectRepo.findById(project._id, userId)).status).toBe("rendering");
+  });
+});
+
+describe("re-export", () => {
+  const look = { font: "playfair", color: "#FFFFFF", position: "centre", showAt: 2 } as const;
+
+  /** A finished render, then the overlay route's work: the project claimed and a re-export queued. */
+  async function reExportQueued() {
+    const { project, job, step } = await ffmpegStepHandedOff();
+    await Manager.collectStep(step._id);
+    await Manager.runNextStep(job._id);
+    await ProjectManager.updateOverlay(project._id, userId, {
+      overlayConfig: look,
+      fieldValues: { name: "Noa" },
+    });
+    const queued = reExportQ.at(-1);
+    if (!queued) throw new Error("no re-export queued");
+    return { project, step: await StepRepo.findById(new Types.ObjectId(queued.stepId)) };
+  }
+
+  it("redraws the master with the new look and words, and completes the project", async () => {
+    const { project, step } = await reExportQueued();
+    expect((await ProjectRepo.findById(project._id, userId)).status).toBe("rendering");
+
+    await Manager.collectStep(step._id);
+    await Manager.runNextStep(step.jobId);
+
+    expect(lastExport?.overlay).toEqual({ line1: "Noa", line2: "", ...look });
+    expect((await JobRepo.findById(step.jobId)).status).toBe("completed");
+    expect((await ProjectRepo.findById(project._id, userId)).status).toBe("complete");
+  });
+
+  it("keeps the last good master when a paid re-render fails at its overlay step", async () => {
+    const first = await ffmpegStepHandedOff();
+    await Manager.collectStep(first.step._id);
+    await Manager.runNextStep(first.job._id);
+    const goodMaster = (await ProjectRepo.findById(first.project._id, userId)).masterKey;
+    expect(goodMaster).toMatch(new RegExp(`/${first.job._id}/master\\.mp4$`));
+
+    await ProjectManager.requestRender(first.project._id, userId);
+    const [second] = await JobRepo.listByProject(first.project._id);
+    if (!second) throw new Error("no second job");
+    const [edit, ffmpeg] = await StepRepo.listByJob(second._id);
+    if (!edit || !ffmpeg) throw new Error("no steps");
+    await Manager.runNextStep(second._id);
+    await Manager.collectStep(edit._id);
+    await Manager.runNextStep(second._id);
+    exportFailure = execError({ code: 1, signal: null });
+    await Manager.collectStep(ffmpeg._id);
+
+    const failed = await ProjectRepo.findById(first.project._id, userId);
+    expect(failed.status).toBe("failed");
+    expect(failed.masterKey).toBe(goodMaster);
+
+    exportFailure = null;
+    await ProjectManager.updateOverlay(first.project._id, userId, { overlayConfig: look });
+    const [redraw] = await JobRepo.listByProject(first.project._id);
+    expect(redraw?.sourceVideoKey).toBe(goodMaster);
+  });
+
+  it("fails the project as ffmpeg_error when the redraw fails", async () => {
+    const { project, step } = await reExportQueued();
+    exportFailure = execError({ code: 1, signal: null });
+
+    await Manager.collectStep(step._id);
+
+    expect((await JobRepo.findById(step.jobId)).failureCode).toBe("ffmpeg_error");
+    const failed = await ProjectRepo.findById(project._id, userId);
+    expect(failed.status).toBe("failed");
+    expect(failed.failureCode).toBe("ffmpeg_error");
   });
 });

@@ -2,12 +2,14 @@ import { randomBytes } from "node:crypto";
 import {
   characterStatusSchema,
   errorCodeSchema,
+  fieldKindSchema,
   projectStatusSchema,
   templateStatusSchema,
 } from "@creator/shared";
 import type { Types } from "mongoose";
 import { Repo as CharacterRepo } from "../characters/repo.js";
 import type { CharacterDoc } from "../characters/types.js";
+import { FONTS } from "../media/overlay.js";
 import {
   overlayLines,
   Manager as RenderJobManager,
@@ -26,9 +28,11 @@ import { Repo } from "./repo.js";
 import type {
   CreateProjectInput,
   FieldValues,
+  OverlayConfigResponse,
   ProjectDoc,
   ProjectResponse,
   PublicProjectResponse,
+  UpdateOverlayBody,
 } from "./types.js";
 
 /** Long enough that a render claimed a second ago still has its job write in flight. */
@@ -42,6 +46,9 @@ const BROWSER_URL_TTL_SECONDS = 60 * 60;
 
 /** The share page's video and poster: a guest may open the link and press play much later. */
 const SHARE_URL_TTL_SECONDS = 24 * 60 * 60;
+
+/** The overlay text stays on screen at least this long before the video ends. */
+const MIN_TEXT_SECONDS = 1;
 
 export class Manager {
   static findById(id: Types.ObjectId, userId: Types.ObjectId): Promise<ProjectDoc> {
@@ -115,16 +122,23 @@ export class Manager {
 
   /**
    * The paid button. One job in flight per project, enforced by the claim:
-   * a second click finds the project already `rendering`.
+   * a second click finds the project already `rendering`. New answers ride
+   * on the claim, which is the only way a `diegetic` one changes once the
+   * video exists.
    */
-  static async requestRender(id: Types.ObjectId, userId: Types.ObjectId): Promise<VideoJobDoc> {
+  static async requestRender(
+    id: Types.ObjectId,
+    userId: Types.ObjectId,
+    fieldValues?: FieldValues
+  ): Promise<VideoJobDoc> {
     const project = await Repo.findById(id, userId);
+    if (fieldValues) checkFieldValues(project.pipelineSnapshot.fieldSchema, fieldValues);
     const characters = await CharacterRepo.findManyOwned(project.characterIds, userId);
     const notReady = characters.find(
       (c) => c.status !== characterStatusSchema.enum.ready || c.sheetKeys.length === 0
     );
     if (notReady) throw new ConflictError(errorCodeSchema.enum.character_not_ready);
-    const claimed = await Repo.claimForRender(id, userId);
+    const claimed = await Repo.claimForRender(id, userId, fieldValues);
     if (!claimed) throw new ConflictError(errorCodeSchema.enum.render_in_progress);
     const ordered = claimed.characterIds.map(
       (characterId) => characters.find((c) => c._id.equals(characterId)) as CharacterDoc
@@ -133,19 +147,55 @@ export class Manager {
   }
 
   /**
+   * The free path: the look of the text, and the words of `overlay` fields.
+   * On a draft it is only saved. Once there is a master, the project is
+   * claimed as `rendering` and a re-export job redraws the text over it; the
+   * client polls `/status` as it does for a render. A changed `diegetic`
+   * field is refused there: that text is inside the video, and only a paid
+   * render changes it. The project's master is only ever one whose export
+   * was made, so a render refunded after its edit step can't be finished
+   * here for free.
+   *
+   * A draft save that finds the project moved (a render claimed it, or
+   * finished and left a master) starts over, so the answer matches what
+   * the project is now.
+   */
+  static async updateOverlay(
+    id: Types.ObjectId,
+    userId: Types.ObjectId,
+    update: UpdateOverlayBody
+  ): Promise<ProjectDoc> {
+    const project = await Repo.findById(id, userId);
+    if (project.status === projectStatusSchema.enum.rendering) {
+      throw new ConflictError(errorCodeSchema.enum.render_in_progress);
+    }
+    checkOverlayConfig(update.overlayConfig, project.pipelineSnapshot.durationSeconds);
+    if (update.fieldValues) {
+      checkFieldValues(project.pipelineSnapshot.fieldSchema, update.fieldValues);
+    }
+    if (!project.masterKey) {
+      const updated = await Repo.updateOverlay(id, userId, update);
+      return updated ?? Manager.updateOverlay(id, userId, update);
+    }
+    if (update.fieldValues) checkNoDiegeticChange(project, update.fieldValues);
+    const claimed = await Repo.claimForOverlay(id, userId, project.masterKey, update);
+    if (!claimed) throw new ConflictError(errorCodeSchema.enum.render_in_progress);
+    await RenderJobManager.createReExportJob(claimed);
+    return claimed;
+  }
+
+  /**
    * The newest render, for the status the projects page polls. The project
-   * is read too, in parallel, so a deleted project answers 404 even though
-   * its jobs are kept.
+   * is read first, so a deleted project answers 404 even though its jobs are
+   * kept, and a missing one always answers `project_not_found`: read in
+   * parallel, whichever lookup failed first chose the code.
    */
   static async findLatestByProject(
     id: Types.ObjectId,
     userId: Types.ObjectId
   ): Promise<VideoJobDoc> {
-    const [, job] = await Promise.all([
-      Repo.findById(id, userId),
-      RenderJobRepo.findLatestByProject(id, userId),
-    ]);
-    return job;
+    await Repo.findById(id, userId);
+    return RenderJobRepo.findLatestByProject(id, userId);
   }
 
   /** Saved under the share slug, so the file is named after the video rather than its key. */
@@ -278,6 +328,39 @@ function checkFieldValues(fieldSchema: TemplateField[], fieldValues: FieldValues
         `${field.key}: at most ${field.maxLength} characters`,
       ]);
     }
+  }
+}
+
+/**
+ * Refused here so they never reach FFmpeg: a font that isn't one of ours,
+ * and text that would show for under a second. The poster frame is taken
+ * at most a second after `showAt`, so this also keeps the text on the
+ * poster the share card uses.
+ */
+function checkOverlayConfig(overlayConfig: OverlayConfigResponse, durationSeconds: number): void {
+  const details: string[] = [];
+  if (!Object.hasOwn(FONTS, overlayConfig.font)) details.push("overlayConfig.font: unknown font");
+  const latestShowAt = durationSeconds - MIN_TEXT_SECONDS;
+  if (overlayConfig.showAt > latestShowAt) {
+    details.push(`overlayConfig.showAt: must be at most ${latestShowAt} seconds`);
+  }
+  if (details.length > 0) {
+    throw new BadRequestError(errorCodeSchema.enum.validation_failed, details);
+  }
+}
+
+/** A missing answer and an empty one are the same text on screen, so they compare equal. */
+function checkNoDiegeticChange(project: ProjectDoc, fieldValues: FieldValues): void {
+  const changed = project.pipelineSnapshot.fieldSchema.filter(
+    (field) =>
+      field.kind === fieldKindSchema.enum.diegetic &&
+      (project.fieldValues.get(field.key) ?? "") !== (fieldValues[field.key] ?? "")
+  );
+  if (changed.length > 0) {
+    throw new ConflictError(
+      errorCodeSchema.enum.diegetic_change,
+      changed.map((field) => `${field.key}: part of the video`)
+    );
   }
 }
 

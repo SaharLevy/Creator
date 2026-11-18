@@ -85,10 +85,7 @@ async function main(): Promise<void> {
   await mongoose.connect(mongo.getUri());
   const storage = new DiskStorage(STORAGE_ROOT);
   setStorage(storage);
-  setQueuesForTest(
-    { add: async (_n, d) => rendersQ.push(d) },
-    { add: async (_n, d) => finalizeQ.push(d) }
-  );
+  setQueuesForTest({ renders: { add: async (_n, d) => rendersQ.push(d) }, finalize: { add: async (_n, d) => finalizeQ.push(d) }, reExport: { add: async () => undefined } });
   const userId = new Types.ObjectId();
 
   console.log("1. template");

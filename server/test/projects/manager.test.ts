@@ -31,6 +31,7 @@ const MINUTE = 60 * 1000;
 let dir: string;
 const rendersQ: RendersJob[] = [];
 const finalizeQ: FinalizeJob[] = [];
+const reExportQ: FinalizeJob[] = [];
 const userId = new Types.ObjectId();
 const otherUserId = new Types.ObjectId();
 
@@ -44,16 +45,18 @@ beforeEach(() => {
   setProvider(new FakeProvider());
   rendersQ.length = 0;
   finalizeQ.length = 0;
-  setQueuesForTest(
-    { add: async (_n, payload) => rendersQ.push(payload) },
-    { add: async (_n, payload) => finalizeQ.push(payload) }
-  );
+  reExportQ.length = 0;
+  setQueuesForTest({
+    renders: { add: async (_n, payload) => rendersQ.push(payload) },
+    finalize: { add: async (_n, payload) => finalizeQ.push(payload) },
+    reExport: { add: async (_n, payload) => reExportQ.push(payload) },
+  });
 });
 
 afterAll(() => {
   setProvider(null);
   setStorage(null);
-  setQueuesForTest(null, null);
+  setQueuesForTest(null);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -237,5 +240,51 @@ describe("share slug", () => {
 
     await expect(makeProject(template._id)).rejects.toBe(otherClash);
     expect(create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("updateOverlay", () => {
+  const look = { font: "playfair", color: "#FFFFFF", position: "centre", showAt: 2 } as const;
+
+  /** A project as a finished render leaves it: a completed job and a master key, no files. */
+  async function makeRenderedProject() {
+    const project = await makeProject((await makeTemplate())._id);
+    const job = await Manager.requestRender(project._id, userId);
+    await RenderJob.updateOne({ _id: job._id }, { status: "completed" });
+    await Repo.setOutputs(project._id, {
+      masterKey: `projects/${project._id}/${job._id}/master.mp4`,
+      exportKey: `projects/${project._id}/export.mp4`,
+    });
+    await Repo.setStatus(project._id, "complete");
+    return project;
+  }
+
+  it("creates one re-export job when two overlay edits race", async () => {
+    const project = await makeRenderedProject();
+    const results = await Promise.allSettled([
+      Manager.updateOverlay(project._id, userId, { overlayConfig: look }),
+      Manager.updateOverlay(project._id, userId, { overlayConfig: look }),
+    ]);
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({
+      code: "render_in_progress",
+    });
+    expect(await RenderJob.countDocuments({ projectId: project._id })).toBe(2);
+    expect(reExportQ).toHaveLength(1);
+  });
+
+  it("lets only one of an overlay edit and a paid render claim the project", async () => {
+    const project = await makeRenderedProject();
+    const results = await Promise.allSettled([
+      Manager.updateOverlay(project._id, userId, { overlayConfig: look }),
+      Manager.requestRender(project._id, userId),
+    ]);
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({
+      code: "render_in_progress",
+    });
+    expect(await RenderJob.countDocuments({ projectId: project._id })).toBe(2);
   });
 });

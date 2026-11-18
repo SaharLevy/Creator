@@ -459,7 +459,15 @@ List, create, rename, soft-delete. Reachable from the profile and from inside th
 
 ### Why `PATCH /projects/:id/overlay` returns 409 on a diegetic change _[money]_
 
-This is the free path. If the request tries to change a field marked `diegetic`, the server refuses and tells the client to call `/render` instead. Enforce it server-side, never in React: the free-versus-paid boundary is a business rule, and a business rule living only in the frontend is one anyone can bypass with curl.
+This is the free path. If the request tries to change a field marked `diegetic` on a project that already has a video, the server refuses with `diegetic_change` and the client calls `/render` instead. Enforce it server-side, never in React: the free-versus-paid boundary is a business rule, and a business rule living only in the frontend is one anyone can bypass with curl.
+
+`POST /projects/:id/render` takes an optional `fieldValues` body for exactly that case. The answers are saved in the same write that claims the project for rendering, so a diegetic value is stored only together with the render that pays for it.
+
+On a draft the overlay route only saves. Once there is a master it claims the project as `rendering` and creates a **re-export job**: a render job with one FFmpeg step and no vendor call, on its own `reexport` queue. The client polls `/status` exactly as for a render. A failed redraw marks the project `failed` (`ffmpeg_error`); the previous export stays where it was and the share link keeps working.
+
+`masterKey` only ever names a master whose export was made: the edit step records its master on the step, and the overlay step points the project at master, export and poster in one write. A paid render that fails after its edit step therefore leaves the project on its last good video, and the free path can never finish a render that was refunded.
+
+The answers (`fieldValues`) and `overlayConfig` a render or redraw was started with are saved when it starts and are kept if it fails, so for a while the project and share pages can show words the video doesn't contain. The project says `failed`, and the next render or redraw makes them match. Decided 2026-11-16: no money moves through this (diegetic text only changes in a paid render), so it isn't worth a pending-answers field.
 
 ### Why the share page is server-rendered _[trap]_
 
@@ -479,8 +487,8 @@ Vendors retry when they don't get a fast 200 — including when your handler suc
 /api/characters  GET / · POST / · PATCH /:id · DELETE /:id
                  POST /:id/regenerate  ← a new sheet, charged
 /api/projects    GET / · POST / · GET /:id · PATCH /:id
-                 POST /:id/render      ← costs credits
-                 PATCH /:id/overlay    ← free, 409 on diegetic
+                 POST /:id/render      ← costs credits; optional fieldValues
+                 PATCH /:id/overlay    ← free, 409 on diegetic; redraws via a re-export job
                  GET /:id/status · GET /:id/download · DELETE /:id
                  GET /files/:token     ← dev only, ENABLE_DEV_DOWNLOAD
 /s/:shareSlug    server-rendered public page
@@ -526,15 +534,18 @@ It passes in local dev because you're usually not testing real signatures. Test 
 
 fal's webhook is the same trap in a different coat: the ED25519 signature covers `sha256(raw body)`, so `/api/webhooks/vendor` mounts with `express.raw()` too. In dev there is no public URL for fal to call — run a tunnel (cloudflared) or rely on the reconciler polling `getStatus`; both paths have to work anyway.
 
-### Two queues, not one
+### Three queues, not one
 
 Edit steps are I/O-bound — you fire an HTTP request and then wait minutes doing nothing. Their limit is the vendor's concurrency cap. FFmpeg is CPU-bound and will happily eat every core you have.
 
 In one queue they compete: a long encode holds a slot that an edit job needed only to sit waiting on a socket.
 
+The free text redraw gets a third queue. It is the same FFmpeg collect as `finalize`, but a user is watching it and it takes two seconds, so it must not wait behind paid results being downloaded and stored.
+
 ```
 renders:  concurrency = VENDOR_MAX_CONCURRENCY
-finalize: concurrency = os.cpus().length
+finalize: concurrency = os.cpus().length - 2   (at least 1)
+reexport: concurrency = 2                      (the two share the cores)
 ```
 
 One extra line of setup, and it removes a whole category of "why is everything slow" days.

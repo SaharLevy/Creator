@@ -10,7 +10,7 @@ export type OverlayPosition = z.infer<typeof overlayPositionSchema>;
 
 /**
  * How the free text layer looks. Change anything here and FFmpeg redraws
- * over the existing master — no AI, no queue slot, no charge, about two
+ * over the existing master — no AI, no vendor slot, no charge, about two
  * seconds. The words are not here: they are the project's `fieldValues`,
  * placed on lines by the template's `lineFields`, so the text lives in one
  * place.
@@ -80,10 +80,22 @@ export const updateProjectBodySchema = z.object({
 export type UpdateProjectBody = z.infer<typeof updateProjectBodySchema>;
 
 /**
- * The free path. If the request touches a field marked `diegetic` the server
- * answers 409 and points at `/render` instead. That rule is enforced here and
- * never in React — a free-versus-paid boundary living only in the frontend is
- * one anyone can step over with curl.
+ * The paid button. `fieldValues` is how an answer changes once the video
+ * exists: a `diegetic` field is drawn by the model, so its new value is saved
+ * only together with the render that pays for it. Left out, the render uses
+ * the answers already stored.
+ */
+export const requestRenderBodySchema = z.object({
+  fieldValues: fieldValuesSchema.optional(),
+});
+export type RequestRenderBody = z.infer<typeof requestRenderBodySchema>;
+
+/**
+ * The free path. If the request changes a field marked `diegetic` on a
+ * project that already has a video, the server answers 409 `diegetic_change`
+ * and the client sends the answers to `/render` instead. That rule is
+ * enforced on the server and never in React — a free-versus-paid boundary
+ * living only in the frontend is one anyone can step over with curl.
  */
 export const updateOverlayBodySchema = z.object({
   overlayConfig: overlayConfigSchema,

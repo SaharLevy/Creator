@@ -1,21 +1,27 @@
 import type { ObjectIdString } from "@creator/shared";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
+import { z } from "zod";
 
 /**
- * Two queues, not one. `renders` submits paid vendor calls, capped at the
+ * Three queues, not one. `renders` submits paid vendor calls, capped at the
  * vendor's concurrency limit. It submits and returns; the result comes back
  * through the webhook or the reconciler.
  * `finalize` is FFmpeg, CPU-bound, and would otherwise hold a vendor slot
- * while encoding. Each has its own `Worker` in worker.ts with its own
- * concurrency.
+ * while encoding.
+ * `reexport` is the free redraw of the text over a stored master. It carries
+ * the same payload as `finalize` and runs the same collect, on its own queue
+ * so a two-second redraw never waits behind paid results being stored.
+ * Each has its own `Worker` in worker.ts with its own concurrency.
  *
  * Redis must run with `--maxmemory-policy noeviction` (see compose) or
  * BullMQ loses jobs silently. `maxRetriesPerRequest: null` is BullMQ's own
  * requirement for the blocking connection.
  */
-export const QUEUE_RENDERS = "renders";
-export const QUEUE_FINALIZE = "finalize";
+export const queueNameSchema = z.enum(["renders", "finalize", "reexport"]);
+
+/** BullMQ's per-entry name. Workers don't read it; it labels entries in Redis. */
+export const queueJobNameSchema = z.enum(["run", "collect"]);
 
 export interface RendersJob {
   jobId: ObjectIdString;
@@ -42,6 +48,7 @@ const JOB_OPTIONS = {
 let connection: Redis | null = null;
 let renders: Queue<RendersJob> | null = null;
 let finalize: Queue<FinalizeJob> | null = null;
+let reExport: Queue<FinalizeJob> | null = null;
 
 export function redisConnection(): Redis {
   if (connection === null) {
@@ -67,23 +74,36 @@ export interface Enqueuer<T> {
 
 let rendersOverride: Enqueuer<RendersJob> | null = null;
 let finalizeOverride: Enqueuer<FinalizeJob> | null = null;
+let reExportOverride: Enqueuer<FinalizeJob> | null = null;
 
 export function enqueueRender(payload: RendersJob): Promise<unknown> {
-  if (rendersOverride) return rendersOverride.add("run", payload);
-  renders ??= newQueue<RendersJob>(QUEUE_RENDERS);
-  return renders.add("run", payload);
+  if (rendersOverride) return rendersOverride.add(queueJobNameSchema.enum.run, payload);
+  renders ??= newQueue<RendersJob>(queueNameSchema.enum.renders);
+  return renders.add(queueJobNameSchema.enum.run, payload);
 }
 
 export function enqueueFinalize(payload: FinalizeJob): Promise<unknown> {
-  if (finalizeOverride) return finalizeOverride.add("collect", payload);
-  finalize ??= newQueue<FinalizeJob>(QUEUE_FINALIZE);
-  return finalize.add("collect", payload);
+  if (finalizeOverride) return finalizeOverride.add(queueJobNameSchema.enum.collect, payload);
+  finalize ??= newQueue<FinalizeJob>(queueNameSchema.enum.finalize);
+  return finalize.add(queueJobNameSchema.enum.collect, payload);
 }
 
-export function setQueuesForTest(
-  r: Enqueuer<RendersJob> | null,
-  f: Enqueuer<FinalizeJob> | null
-): void {
-  rendersOverride = r;
-  finalizeOverride = f;
+export function enqueueReExport(payload: FinalizeJob): Promise<unknown> {
+  if (reExportOverride) return reExportOverride.add(queueJobNameSchema.enum.collect, payload);
+  reExport ??= newQueue<FinalizeJob>(queueNameSchema.enum.reexport);
+  return reExport.add(queueJobNameSchema.enum.collect, payload);
+}
+
+/** One fake per queue, all required, so a queue added later can't be left talking to Redis. */
+export interface QueueFakes {
+  renders: Enqueuer<RendersJob>;
+  finalize: Enqueuer<FinalizeJob>;
+  reExport: Enqueuer<FinalizeJob>;
+}
+
+/** Installs the fakes; `null` puts the real queues back. */
+export function setQueuesForTest(fakes: QueueFakes | null): void {
+  rendersOverride = fakes?.renders ?? null;
+  finalizeOverride = fakes?.finalize ?? null;
+  reExportOverride = fakes?.reExport ?? null;
 }
