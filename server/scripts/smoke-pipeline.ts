@@ -14,7 +14,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { characterConsent } from "@creator/shared";
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
 import mongoose, { Types } from "mongoose";
 import { Repo as AssetRepo } from "../src/assets/repo.js";
 import { Manager as CharacterManager } from "../src/characters/manager.js";
@@ -28,6 +28,7 @@ import { Repo as StepRepo } from "../src/renderSteps/repo.js";
 import { DiskStorage } from "../src/storage/disk.js";
 import { setStorage } from "../src/storage/index.js";
 import { Repo as TemplateRepo } from "../src/templates/repo.js";
+import { User } from "../src/users/model.js";
 import { toIdString } from "../src/utils/ids.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -81,12 +82,16 @@ async function main(): Promise<void> {
   if (!process.env.VENDOR_API_KEY) throw new Error("VENDOR_API_KEY is not set (put it in .env)");
   process.env.VIDEO_PROVIDER = "fal-wan";
 
-  const mongo = await MongoMemoryServer.create();
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   await mongoose.connect(mongo.getUri());
   const storage = new DiskStorage(STORAGE_ROOT);
   setStorage(storage);
   setQueuesForTest({ renders: { add: async (_n, d) => rendersQ.push(d) }, finalize: { add: async (_n, d) => finalizeQ.push(d) }, reExport: { add: async () => undefined } });
-  const userId = new Types.ObjectId();
+  const { _id: userId } = await User.create({
+    email: "smoke@test.invalid",
+    passwordHash: "unused",
+    creditBalance: 100,
+  });
 
   console.log("1. template");
   const editTxt = await readFile(resolve(ROOT, "studio/ideas/santa-fireplace-oops/edit.txt"), "utf8");

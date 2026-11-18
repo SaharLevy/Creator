@@ -9,6 +9,7 @@ import { jest } from "@jest/globals";
 import { Types } from "mongoose";
 import type { FinalizeJob, RendersJob } from "../../src/config/queues.js";
 import type { ExportSpec } from "../../src/media/overlay.js";
+import { fund } from "../setup/credits.js";
 import { useMongo } from "../setup/mongo.js";
 
 /**
@@ -58,6 +59,8 @@ const rendersQ: RendersJob[] = [];
 const finalizeQ: FinalizeJob[] = [];
 const reExportQ: FinalizeJob[] = [];
 const userId = new Types.ObjectId();
+
+beforeEach(() => fund(userId));
 
 /** The error `execFile` gives when the process exited, never started, or was killed. */
 function execError(fields: { code: string | number | null; signal: string | null }): Error {

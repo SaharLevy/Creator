@@ -21,6 +21,7 @@ import { DiskStorage } from "../../src/storage/disk.js";
 import { setStorage } from "../../src/storage/index.js";
 import { FakeProvider } from "../../src/video/fake.js";
 import { setProvider } from "../../src/video/index.js";
+import { fund } from "../setup/credits.js";
 import { useMongo } from "../setup/mongo.js";
 
 /**
@@ -39,6 +40,8 @@ let fake: FakeProvider;
 const rendersQ: RendersJob[] = [];
 const finalizeQ: FinalizeJob[] = [];
 const userId = new Types.ObjectId();
+
+beforeEach(() => fund(userId));
 
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "creator-reconcile-"));

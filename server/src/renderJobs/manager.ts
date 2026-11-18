@@ -14,6 +14,8 @@ import type { Types } from "mongoose";
 import { Repo as CharacterRepo } from "../characters/repo.js";
 import type { CharacterDoc } from "../characters/types.js";
 import { enqueueFinalize, enqueueReExport, enqueueRender } from "../config/queues.js";
+import { Manager as LedgerManager } from "../creditLedger/manager.js";
+import type { Charge } from "../creditLedger/types.js";
 import { isLocalProcessFailure } from "../media/exec.js";
 import { type OverlaySpec, posterFrame, renderExport } from "../media/overlay.js";
 import { probeDuration } from "../media/probe.js";
@@ -174,13 +176,18 @@ export class Manager {
    * queue entry. If the job write fails, the project is left `rendering`
    * with no job, and `ProjectManager.failOrphans` frees it. If the steps
    * write fails, `reconcile` fails the stepless job as `stalled`. A lost
-   * queue entry is re-enqueued by `reconcile`.
+   * queue entry is re-enqueued by `reconcile`. The job takes its id from
+   * the charge, so a charge with no job is found and refunded by
+   * `LedgerManager.settle`.
    */
   static async createVideoJob(
     project: ProjectDoc,
-    characters: CharacterDoc[]
+    characters: CharacterDoc[],
+    charge: Charge
   ): Promise<VideoJobDoc> {
     const job = await Repo.createVideoJob({
+      _id: charge.jobId,
+      creditsHeld: charge.credits,
       projectId: project._id,
       userId: project.userId,
       provider: getProvider().name,
@@ -241,12 +248,19 @@ export class Manager {
    * regenerated one by `CharacterRepo.claimForSheet`. The generation this
    * sheet will become is fixed here, on the job. Same recovery as
    * `createVideoJob`: no job means `CharacterManager.failOrphans` fails the
-   * pending character, no steps means `reconcile` fails the job.
+   * pending character, no steps means `reconcile` fails the job, and a
+   * charge with no job is refunded by `LedgerManager.settle`.
    */
-  static async createSheetJob(character: CharacterDoc, photoKeys: string[]): Promise<SheetJobDoc> {
+  static async createSheetJob(
+    character: CharacterDoc,
+    photoKeys: string[],
+    charge: Charge
+  ): Promise<SheetJobDoc> {
     const newGeneration =
       character.sheetKeys.length > 0 ? character.generation + 1 : character.generation;
     const job = await Repo.createSheetJob({
+      _id: charge.jobId,
+      creditsHeld: charge.credits,
       characterId: character._id,
       userId: character.userId,
       provider: getProvider().name,
@@ -534,6 +548,11 @@ export class Manager {
    * never reached would stay forever. First, so a crash part-way leaves the
    * job active for the reconciler rather than failed with files nobody will
    * clean. Safe to repeat.
+   *
+   * A paid job is refunded in full last, after the project or character
+   * shows the failure: a refund that throws must not leave them `rendering`
+   * or `pending` for an orphan sweep to fail with the wrong reason. A
+   * refund that doesn't land is caught by `LedgerManager.settle`.
    */
   static async failJob(job: RenderJobDoc, code: FailureCode, detail: string | null): Promise<void> {
     if (job.kind === renderJobKindSchema.enum.sheet) {
@@ -556,6 +575,9 @@ export class Manager {
         job.characterId,
         refused ? characterStatusSchema.enum.rejected : characterStatusSchema.enum.failed
       );
+    }
+    if (failed.creditsHeld > 0) {
+      await LedgerManager.refund(failed.userId, { jobId: failed._id, credits: failed.creditsHeld });
     }
   }
 

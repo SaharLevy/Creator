@@ -13,8 +13,10 @@ import { RenderJob } from "../../src/renderJobs/model.js";
 import { Repo as JobRepo } from "../../src/renderJobs/repo.js";
 import { DiskStorage } from "../../src/storage/disk.js";
 import { setStorage } from "../../src/storage/index.js";
+import { User } from "../../src/users/model.js";
 import { FakeProvider } from "../../src/video/fake.js";
 import { setProvider } from "../../src/video/index.js";
+import { fund } from "../setup/credits.js";
 import { useMongo } from "../setup/mongo.js";
 
 /**
@@ -32,6 +34,8 @@ let storage: DiskStorage;
 const rendersQ: RendersJob[] = [];
 const finalizeQ: FinalizeJob[] = [];
 const userId = new Types.ObjectId();
+
+beforeEach(() => fund(userId));
 const otherUserId = new Types.ObjectId();
 
 beforeAll(() => {
@@ -90,6 +94,15 @@ async function makeReadyCharacter() {
 }
 
 describe("create", () => {
+  it("refuses with insufficient_credits and leaves no character behind", async () => {
+    await fund(userId, 0);
+    const assetIds = await makePhotos(userId);
+    await expect(
+      Manager.create(userId, { label: "Me", assetIds, consentVersion: characterConsent.version })
+    ).rejects.toMatchObject({ code: "insufficient_credits" });
+    expect(await Character.countDocuments()).toBe(0);
+  });
+
   it("rejects an outdated consent version with consent_outdated", async () => {
     const assetIds = await makePhotos(userId);
     await expect(
@@ -188,6 +201,7 @@ describe("regenerateSheet", () => {
       code: "sheet_in_progress",
     });
     expect(await RenderJob.countDocuments({ characterId: character._id })).toBe(1);
+    expect((await User.findById(userId).orFail().exec()).creditBalance).toBe(999);
   });
 });
 

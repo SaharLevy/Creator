@@ -77,7 +77,12 @@ const templateSchema = new Schema(
       required: true,
       default: templateStatusSchema.enum.draft,
     },
-    costCredits: { type: Number, required: true },
+    costCredits: {
+      type: Number,
+      required: true,
+      min: 1,
+      validate: { validator: Number.isInteger, message: "{PATH} must be a whole number" },
+    },
     durationSeconds: { type: Number, required: true },
     resolution: { type: String, enum: resolutionSchema.options, required: true },
     aspectRatio: { type: String, enum: aspectRatioSchema.options, required: true },

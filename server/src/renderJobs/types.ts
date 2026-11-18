@@ -22,9 +22,13 @@ export type SheetJobDoc = HydratedDocument<SheetJobData>;
 export type VideoJobDoc = HydratedDocument<VideoJobData>;
 export type RenderJobDoc = SheetJobDoc | VideoJobDoc;
 
-type NewJobBase = Pick<InferRawDocTypeFromSchema<typeof renderJobSchema>, "userId" | "provider">;
+type NewJobBase = Pick<InferRawDocTypeFromSchema<typeof renderJobSchema>, "userId" | "provider"> &
+  Partial<Pick<InferRawDocTypeFromSchema<typeof renderJobSchema>, "_id" | "creditsHeld">>;
 
-/** What a caller supplies; `kind` comes from the model, the rest from schema defaults. */
+/**
+ * What a caller supplies; `kind` comes from the model, the rest from schema
+ * defaults. A paid job brings `_id` and `creditsHeld` from its charge.
+ */
 export type NewSheetJob = NewJobBase &
   Omit<InferRawDocTypeFromSchema<typeof sheetJobSchema>, "_id">;
 export type NewVideoJob = NewJobBase &

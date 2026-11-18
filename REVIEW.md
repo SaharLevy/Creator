@@ -24,9 +24,10 @@ Rules marked **[lint]** are enforced by a Biome plugin in `biome/`, so
   fewer documents come back. `orFail` doesn't catch partial matches.
 - **Two writes that must both happen are one unit.** If the second write can
   fail, the first mustn't leave a record nothing will ever process. Mongo runs
-  standalone (no transactions), so either order the writes so a failure is
-  harmless, or make the reconciler find and repair the orphan. Say which in the
-  method's JSDoc.
+  as a one-node replica set, but transactions are kept to credit moves
+  (ledger row + balance, `inTransaction` in `config/db.ts`). Everywhere
+  else, either order the writes so a failure is harmless, or make the
+  reconciler find and repair the orphan. Say which in the method's JSDoc.
 - **The server is the source of truth for anything with legal or financial
   weight.** Never store client-supplied text as a record of what the user saw
   or agreed to (consent wording, prices, credit amounts). The client sends an

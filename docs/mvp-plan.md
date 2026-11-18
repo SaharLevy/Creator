@@ -161,27 +161,27 @@ Same output, now durable, resumable and safe to run concurrently. Still no UI.
 - [x] Docker Compose, five services. Redis with `--maxmemory-policy noeviction`
 - [x] `shared/` package: Zod schemas per model, API response shape. No vendor code
 - [x] Toolchain: Biome, tsx, Jest (ESM, swc, in-memory Mongo), `server/test/` mirrors `src/`, the `tester` agent writes tests per slice
-- [ ] **Write the `VideoProvider` interface before the first vendor call.** One adapter (fal + Wan 3.0, plus gpt-image-2.5 for sheets) and a fake for tests. Only `server/src/video/` imports `@fal-ai/client`
-- [ ] `Storage` interface in `server/src/storage/`: R2 via the S3 SDK in prod (zero egress — every share link is egress), local disk in dev and tests
-- [ ] Mongoose schemas for the eight collections, including `sheetKeys[4]` / `status` / `generation` / `consent` on characters and `actualPrompt` on renderSteps. `renderJobs`, `renderSteps` and `creditLedger` get five files — no router
-- [ ] One slice per model — router, manager, repo, model, types, validation — with its tests
-- [ ] Three BullMQ queues — renders at `VENDOR_MAX_CONCURRENCY` (env, starts at 2), finalize at cpu count minus 2, reexport at 2
-- [ ] Encode the Santa template as a pipeline document by hand; drive the worker from it
-- [ ] Prompt builder: `edit.txt` + resolved reference order → the prompt, at run time. `Image 1..4`, `Video 1`, no `@`
-- [ ] Webhook endpoint with `express.raw()`: verify fal's ED25519 signature, mark the step, enqueue finalize, return 200. Nothing slow inside it
-- [ ] Cron reconciler for stuck jobs, polling steps by `vendorRequestId` — also how dev works without a public URL
-- [ ] **Finalize downloads to storage first.** Then assert duration (±0.1s), then FFmpeg: overlay from `overlayConfig` and `-t durationSeconds` in one encode → `export.mp4` + `poster.jpg`
-- [ ] Failure codes wired through to something a user could read
+- [x] **Write the `VideoProvider` interface before the first vendor call.** One adapter (fal + Wan 3.0, plus gpt-image-2.5 for sheets) and a fake for tests. Only `server/src/video/` imports `@fal-ai/client`
+- [x] `Storage` interface in `server/src/storage/`: R2 via the S3 SDK in prod (zero egress — every share link is egress), local disk in dev and tests
+- [x] Mongoose schemas for the eight collections, including `sheetKeys[4]` / `status` / `generation` / `consent` on characters and `actualPrompt` on renderSteps. `renderJobs`, `renderSteps` and `creditLedger` get five files — no router
+- [x] One slice per model — router, manager, repo, model, types, validation — with its tests
+- [x] Three BullMQ queues — renders at `VENDOR_MAX_CONCURRENCY` (env, starts at 2), finalize at cpu count minus 2, reexport at 2
+- [x] Encode the Santa template as a pipeline document by hand; drive the worker from it
+- [x] Prompt builder: `edit.txt` + resolved reference order → the prompt, at run time. `Image 1..4`, `Video 1`, no `@`
+- [x] Webhook endpoint with `express.raw()`: verify fal's ED25519 signature, mark the step, enqueue finalize, return 200. Nothing slow inside it
+- [x] Cron reconciler for stuck jobs, polling steps by `vendorRequestId` — also how dev works without a public URL
+- [x] **Finalize downloads to storage first.** Then assert duration (±0.1s), then FFmpeg: overlay from `overlayConfig` and `-t durationSeconds` in one encode → `export.mp4` + `poster.jpg`
+- [x] Failure codes wired through to something a user could read
 - [ ] Fire twenty jobs at once from a script and confirm none are dropped. That run doubles as the usable-rate measurement
 
 ### Money
 
 Before any public UI. An unmetered generate button drains your vendor balance in a weekend.
 
-- [ ] Credit ledger with atomic guarded deduction, modelling reserve → capture or release. The vendor returns an estimate at submit, not a final charge. A free re-export is also a `render` job: tell it apart by its first step being `ffmpeg` (no edit step), and never reserve or capture for it
+- [x] Credit ledger with atomic guarded deduction, modelling reserve → capture or release. The vendor returns an estimate at submit, not a final charge. A free re-export is also a `render` job: tell it apart by its first step being `ffmpeg` (no edit step), and never reserve or capture for it
 - [ ] Per-template cost resolved once at authoring time from the vendor rate, stored on the template. Wan bills output seconds only: prime $0.068 / $0.14 / $0.28 at 480p / 720p / 1080p
-- [ ] Refund on vendor_failed, nsfw, timeout and duration_mismatch — fal does not bill a failed request. Partial refund on ffmpeg_error, where the paid call already succeeded
-- [ ] Charge credits for every sheet (~$0.14 cost); no free redo (decided 2026-09-25). Open: whether the first sheet is free — decide after the demographics batch
+- [x] Refund every failed job in full, partial refunds dropped (decided 2026-11-18): the user got no video either way. fal does not bill a failed request; on ffmpeg_error and collect_failed we absorb the vendor cost
+- [x] Charge credits for every sheet (~$0.14 cost); no free redo (decided 2026-09-25). Open: whether the first sheet is free — decide after the demographics batch
 - [ ] Stripe checkout, one credit pack
 - [ ] Price so one purchase comfortably covers a retry. Run every tier at **100% utilisation**, not average — unused credits look like margin, but the heaviest users are reliable. A 20-render tier of 15s clips at 720p prime is ~$42/month of COGS before retries
 - [ ] Per-user rate limit on job creation

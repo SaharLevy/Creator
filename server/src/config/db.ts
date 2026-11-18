@@ -1,4 +1,4 @@
-import mongoose from "mongoose";
+import mongoose, { type ClientSession } from "mongoose";
 
 /**
  * One connection per process. `index.ts` and `worker.ts` both call this at
@@ -15,6 +15,16 @@ export async function connectDB(): Promise<void> {
   await mongoose.connect(uri);
   await Promise.all(mongoose.modelNames().map((name) => mongoose.model(name).init()));
   console.log("Connected to MongoDB");
+}
+
+/**
+ * Runs `work` as one transaction, retried by the driver on a transient
+ * conflict, so `work` must be safe to run again. Needs a replica set (one
+ * node is enough). Used only where two writes must land together: a credit
+ * move's ledger row and balance.
+ */
+export function inTransaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
+  return mongoose.connection.transaction(work);
 }
 
 export async function disconnectDB(): Promise<void> {
