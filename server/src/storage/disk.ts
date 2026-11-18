@@ -2,6 +2,7 @@ import { access, copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type JWTPayload, jwtVerify, SignJWT } from "jose";
+import { z } from "zod";
 import { sessionSecret } from "../utils/auth.js";
 import { assertPrefix, type Storage } from "./storage.js";
 
@@ -10,8 +11,8 @@ import { assertPrefix, type Storage } from "./storage.js";
  * one another: each has its own audience, a session has none, and a
  * session's subject is an ObjectId rather than a key.
  */
-const UPLOAD_AUDIENCE = "asset-upload";
-const FILE_AUDIENCE = "storage-file";
+const tokenAudienceSchema = z.enum(["asset-upload", "storage-file"]);
+type TokenAudience = z.infer<typeof tokenAudienceSchema>;
 
 /**
  * Files under one root directory. Keys map straight to paths, so a key that
@@ -69,14 +70,19 @@ export class DiskStorage implements Storage {
     if (this.fileUrlBase === null) {
       throw new Error("DiskStorage has no file URL base; set PUBLIC_BASE_URL or use R2.");
     }
-    return `${this.fileUrlBase}/${await signToken({}, key, FILE_AUDIENCE, ttlSeconds)}`;
+    return `${this.fileUrlBase}/${await signToken({}, key, tokenAudienceSchema.enum["storage-file"], ttlSeconds)}`;
   }
 
   async signedPutUrl(key: string, contentType: string, ttlSeconds: number): Promise<string> {
     if (this.uploadUrlBase === null) {
       throw new Error("DiskStorage has no upload URL base; set PUBLIC_BASE_URL or use R2.");
     }
-    const token = await signToken({ contentType }, key, UPLOAD_AUDIENCE, ttlSeconds);
+    const token = await signToken(
+      { contentType },
+      key,
+      tokenAudienceSchema.enum["asset-upload"],
+      ttlSeconds
+    );
     return `${this.uploadUrlBase}/${token}`;
   }
 
@@ -85,7 +91,7 @@ export class DiskStorage implements Storage {
    * type other than the one signed, writes nothing and returns false.
    */
   async receiveUpload(token: string, bytes: Buffer, contentType: string): Promise<boolean> {
-    const payload = await verifyToken(token, UPLOAD_AUDIENCE);
+    const payload = await verifyToken(token, tokenAudienceSchema.enum["asset-upload"]);
     if (!payload?.sub || payload.contentType !== contentType) return false;
     await this.putBytes(payload.sub, bytes, contentType);
     return true;
@@ -96,7 +102,7 @@ export class DiskStorage implements Storage {
    * for a bad or expired token or a file that isn't there.
    */
   async fileFor(token: string): Promise<string | null> {
-    const payload = await verifyToken(token, FILE_AUDIENCE);
+    const payload = await verifyToken(token, tokenAudienceSchema.enum["storage-file"]);
     if (!payload?.sub || !(await this.exists(payload.sub))) return null;
     return this.pathOf(payload.sub);
   }
@@ -131,7 +137,7 @@ export class DiskStorage implements Storage {
 function signToken(
   claims: JWTPayload,
   key: string,
-  audience: string,
+  audience: TokenAudience,
   ttlSeconds: number
 ): Promise<string> {
   return new SignJWT(claims)
@@ -143,7 +149,7 @@ function signToken(
 }
 
 /** The payload of a valid, unexpired token for `audience`; null for anything else. */
-async function verifyToken(token: string, audience: string): Promise<JWTPayload | null> {
+async function verifyToken(token: string, audience: TokenAudience): Promise<JWTPayload | null> {
   try {
     const { payload } = await jwtVerify(token, sessionSecret(), {
       algorithms: ["HS256"],

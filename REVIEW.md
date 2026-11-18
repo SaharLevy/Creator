@@ -86,7 +86,11 @@ Rules marked **[lint]** are enforced by a Biome plugin in `biome/`, so
 - **No inline literal unions [partly lint: enum comparisons].** A set of
   values used by more than one function, or compared against, is a named
   `z.enum` (`webhookOutcomeSchema`, `expiryOutcomeSchema`) and compared as
-  `webhookOutcomeSchema.enum.ignored`. A type another module already owns is
+  `webhookOutcomeSchema.enum.ignored`. The same holds for a family of named
+  string constants: queue names, job names, token audiences are one `z.enum`
+  (`queueNameSchema.enum.finalize`), not `const QUEUE_FINALIZE = "finalize"`
+  beside its siblings. A one-off string (an endpoint URL, a message) stays a
+  constant. A type another module already owns is
   imported, never re-typed: `JobStatus` from `video/`, not
   `Awaited<ReturnType<...>>`; `OverlayConfig` from projects, not
   `Omit<OverlaySpec, ...>`. A subset of an enum is `schema.extract([...])`,

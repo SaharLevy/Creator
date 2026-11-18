@@ -4,9 +4,7 @@ import { Manager as CharacterManager } from "./characters/manager.js";
 import { connectDB } from "./config/db.js";
 import {
   type FinalizeJob,
-  QUEUE_FINALIZE,
-  QUEUE_REEXPORT,
-  QUEUE_RENDERS,
+  queueNameSchema,
   type RendersJob,
   redisConnection,
 } from "./config/queues.js";
@@ -37,7 +35,7 @@ const vendorConcurrency = Number(process.env.VENDOR_MAX_CONCURRENCY ?? 2);
 const finalizeConcurrency = Math.max(1, availableParallelism() - REEXPORT_CONCURRENCY);
 
 const renders = new Worker<RendersJob>(
-  QUEUE_RENDERS,
+  queueNameSchema.enum.renders,
   async (job) => {
     await RenderJobManager.runNextStep(objectId.parse(job.data.jobId));
   },
@@ -49,12 +47,12 @@ async function collect(job: Job<FinalizeJob>): Promise<void> {
   await RenderJobManager.collectStep(objectId.parse(job.data.stepId));
 }
 
-const finalize = new Worker<FinalizeJob>(QUEUE_FINALIZE, collect, {
+const finalize = new Worker<FinalizeJob>(queueNameSchema.enum.finalize, collect, {
   connection,
   concurrency: finalizeConcurrency,
 });
 
-const reExport = new Worker<FinalizeJob>(QUEUE_REEXPORT, collect, {
+const reExport = new Worker<FinalizeJob>(queueNameSchema.enum.reexport, collect, {
   connection,
   concurrency: REEXPORT_CONCURRENCY,
 });
