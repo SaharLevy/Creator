@@ -1,19 +1,21 @@
 import { errorCodeSchema, ledgerReasonSchema } from "@creator/shared";
 import { Types } from "mongoose";
 import { inTransaction } from "../config/db.js";
+import { Repo as RenderJobRepo } from "../renderJobs/repo.js";
 import { Repo as UserRepo } from "../users/repo.js";
 import { PaymentRequiredError } from "../utils/customErrors.js";
 import { isDuplicateKeyError } from "../utils/duplicateKey.js";
 import { messageOf } from "../utils/messageOf.js";
 import { Repo } from "./repo.js";
-import type { Charge } from "./types.js";
+import type { Charge, ChargeReason } from "./types.js";
 
 /** Long enough that a charge made a second ago still has its job write in flight. */
 const UNSETTLED_AFTER_MS = 5 * 60 * 1000;
 
 /**
- * How far back the settle sweep looks. A job can fail hours after its
- * charge (an unreadable vendor status is given six), so a day covers it.
+ * How far back the settle sweep looks, from the charge for a job never
+ * written and from the failure for a job never refunded. A sweep runs
+ * every minute, so a day is far more retries than either needs.
  */
 const SETTLE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -34,7 +36,11 @@ export class Manager {
    * whole number of at least one is refused outright: a negative one would
    * pass the balance guard and add credits.
    */
-  static async charge(userId: Types.ObjectId, credits: number): Promise<Charge> {
+  static async charge(
+    userId: Types.ObjectId,
+    credits: number,
+    reason: ChargeReason
+  ): Promise<Charge> {
     if (!Number.isInteger(credits) || credits < 1) {
       throw new Error(`Refusing to charge ${credits} credits`);
     }
@@ -43,8 +49,7 @@ export class Manager {
       if (!(await UserRepo.deductCredits(userId, credits, session))) {
         throw new PaymentRequiredError(errorCodeSchema.enum.insufficient_credits);
       }
-      const entry = { userId, delta: -credits, reason: ledgerReasonSchema.enum.render, jobId };
-      await Repo.create(entry, session);
+      await Repo.create({ userId, delta: -credits, reason, jobId }, session);
     });
     return { jobId, credits };
   }
@@ -77,23 +82,34 @@ export class Manager {
   /**
    * Reconciler sweep. Refunds what a crash kept from being refunded: a
    * charge whose job was never created (the request died between the two
-   * writes), and a failed job whose refund didn't land. A charge younger
-   * than `UNSETTLED_AFTER_MS` is left alone, since its job may still be
-   * being written. Safe to repeat, because `refund` is. A refund that
-   * throws is logged and left for the next sweep; it doesn't stop the rest.
+   * writes), and a failed job whose refund didn't land. The first is
+   * found by when it was charged, the second by when it failed, so a job
+   * that fails long after its charge is still caught. Anything younger
+   * than `UNSETTLED_AFTER_MS` is left alone: its job, or its refund, may
+   * still be being written. Safe to repeat, because `refund` is. A refund
+   * that throws is logged and left for the next sweep; it doesn't stop the
+   * rest.
    */
   static async settle(now = new Date()): Promise<number> {
-    const owed = await Repo.listUnsettledCharges(
-      new Date(now.getTime() - SETTLE_WINDOW_MS),
-      new Date(now.getTime() - UNSETTLED_AFTER_MS)
-    );
+    const from = new Date(now.getTime() - SETTLE_WINDOW_MS);
+    const to = new Date(now.getTime() - UNSETTLED_AFTER_MS);
+    const [orphans, failures] = await Promise.all([
+      Repo.listChargesWithoutJob(from, to),
+      RenderJobRepo.listUnrefundedFailures(from, to),
+    ]);
+    const owed = [
+      ...orphans.map((c) => ({ userId: c.userId, charge: { jobId: c.jobId, credits: -c.delta } })),
+      ...failures.map((j) => ({
+        userId: j.userId,
+        charge: { jobId: j._id, credits: j.creditsHeld },
+      })),
+    ];
     let settled = 0;
-    for (const charge of owed) {
+    for (const { userId, charge } of owed) {
       try {
-        const credits = -charge.delta;
-        if (await Manager.refund(charge.userId, { jobId: charge.jobId, credits })) settled += 1;
+        if (await Manager.refund(userId, charge)) settled += 1;
       } catch (err) {
-        console.error(`[settle] charge ${charge._id}: ${messageOf(err)}`);
+        console.error(`[settle] job ${charge.jobId}: ${messageOf(err)}`);
       }
     }
     return settled;

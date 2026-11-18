@@ -1,5 +1,6 @@
-import { errorCodeSchema, renderJobStatusSchema } from "@creator/shared";
+import { errorCodeSchema, ledgerReasonSchema, renderJobStatusSchema } from "@creator/shared";
 import type { Types } from "mongoose";
+import { LedgerEntry } from "../creditLedger/model.js";
 import { NotFoundError } from "../utils/customErrors.js";
 import { RenderJob, SheetJob, VideoJob } from "./model.js";
 import {
@@ -11,6 +12,8 @@ import {
   type RenderJobDoc,
   type SheetJobDoc,
   type TerminalFailure,
+  terminalFailureSchema,
+  type UnrefundedJob,
   type VideoJobDoc,
 } from "./types.js";
 
@@ -94,6 +97,33 @@ export class Repo {
       status: { $in: activeStatusSchema.options },
       createdAt: { $lte: before },
     }).exec();
+  }
+
+  /**
+   * Paid jobs that failed in the window and have no refund row: `failJob`
+   * died between marking the job failed and refunding it. Uses the
+   * `{ status, finishedAt }` index, then the ledger's `jobId` index.
+   */
+  static listUnrefundedFailures(from: Date, to: Date): Promise<UnrefundedJob[]> {
+    return RenderJob.aggregate<UnrefundedJob>([
+      {
+        $match: {
+          status: { $in: terminalFailureSchema.options },
+          finishedAt: { $gte: from, $lte: to },
+          creditsHeld: { $gt: 0 },
+        },
+      },
+      {
+        $lookup: {
+          from: LedgerEntry.collection.collectionName,
+          localField: "_id",
+          foreignField: "jobId",
+          as: "ledger",
+        },
+      },
+      { $match: { "ledger.reason": { $ne: ledgerReasonSchema.enum.refund } } },
+      { $project: { userId: 1, creditsHeld: 1 } },
+    ]).exec();
   }
 
   static async hasActiveVideoJob(projectId: Types.ObjectId): Promise<boolean> {

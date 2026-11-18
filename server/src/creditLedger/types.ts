@@ -1,4 +1,6 @@
+import { ledgerReasonSchema } from "@creator/shared";
 import type { HydratedDocument, InferRawDocTypeFromSchema, InferSchemaType, Types } from "mongoose";
+import type { z } from "zod";
 import type { ledgerEntrySchema } from "./model.js";
 
 export type { LedgerEntry as LedgerEntryResponse, LedgerReason } from "@creator/shared";
@@ -10,8 +12,12 @@ export type LedgerEntryData = Omit<
   "_id" | "createdAt"
 >;
 
-/** A charge row the settle sweep will refund; `delta` is negative. */
-export interface UnsettledCharge {
+/** The reasons a job is charged under; the rest are purchases, grants and refunds. */
+export const chargeReasonSchema = ledgerReasonSchema.extract(["render", "sheet"]);
+export type ChargeReason = z.infer<typeof chargeReasonSchema>;
+
+/** A charge whose job was never written, for the settle sweep; `delta` is negative. */
+export interface OrphanCharge {
   _id: Types.ObjectId;
   userId: Types.ObjectId;
   jobId: Types.ObjectId;

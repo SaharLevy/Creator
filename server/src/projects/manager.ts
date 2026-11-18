@@ -3,6 +3,7 @@ import {
   characterStatusSchema,
   errorCodeSchema,
   fieldKindSchema,
+  ledgerReasonSchema,
   projectStatusSchema,
   templateStatusSchema,
 } from "@creator/shared";
@@ -148,7 +149,11 @@ export class Manager {
     );
     if (notReady) throw new ConflictError(errorCodeSchema.enum.character_not_ready);
     const template = await TemplateRepo.findById(project.templateId);
-    const charge = await LedgerManager.charge(userId, template.costCredits);
+    const charge = await LedgerManager.charge(
+      userId,
+      template.costCredits,
+      ledgerReasonSchema.enum.render
+    );
     const claimed = await Repo.claimForRender(id, userId, fieldValues);
     if (!claimed) {
       await LedgerManager.refund(userId, charge);

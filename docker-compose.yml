@@ -21,7 +21,8 @@ x-server-env: &server-env
 services:
   # A single-node replica set, not standalone, because transactions need one.
   # Only credit moves use them (ledger row + balance in one unit). The
-  # healthcheck initiates the set on first start and is a no-op after.
+  # healthcheck initiates the set on first start, and reports healthy only
+  # once the node is primary and takes writes.
   # Clients connect with directConnection=true, so a host-side client never
   # tries to resolve the member name `mongo`.
   mongo:
@@ -38,7 +39,7 @@ services:
         - mongosh
         - --quiet
         - --eval
-        - "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }).ok }"
+        - "try { rs.status() } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }) }; if (!db.hello().isWritablePrimary) quit(1)"
       interval: 10s
       timeout: 5s
       retries: 5

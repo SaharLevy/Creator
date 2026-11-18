@@ -1,9 +1,8 @@
 import { ledgerReasonSchema } from "@creator/shared";
 import type { ClientSession } from "mongoose";
 import { RenderJob } from "../renderJobs/model.js";
-import { terminalFailureSchema } from "../renderJobs/types.js";
 import { LedgerEntry } from "./model.js";
-import type { LedgerEntryData, UnsettledCharge } from "./types.js";
+import { chargeReasonSchema, type LedgerEntryData, type OrphanCharge } from "./types.js";
 
 /** Insert and read only: the ledger is append-only, so there is no update or delete here. */
 export class Repo {
@@ -13,14 +12,28 @@ export class Repo {
   }
 
   /**
-   * Job charges made in the window that are owed back: no refund row for the
-   * job yet, and either no job at all (the request died before writing it)
-   * or a job that failed. Filtered in Mongo, so the sweep reads only what it
-   * will refund. The first lookup uses the `jobId` index.
+   * Job charges made in the window whose job was never written: the request
+   * died between the charge and the job. A charge refunded at once (it lost
+   * a claim race) has no job either, so refunded ones are excluded. Uses the
+   * `{ reason, createdAt }` index, then the `jobId` indexes for the lookups.
    */
-  static listUnsettledCharges(from: Date, to: Date): Promise<UnsettledCharge[]> {
-    return LedgerEntry.aggregate<UnsettledCharge>([
-      { $match: { reason: ledgerReasonSchema.enum.render, createdAt: { $gte: from, $lte: to } } },
+  static listChargesWithoutJob(from: Date, to: Date): Promise<OrphanCharge[]> {
+    return LedgerEntry.aggregate<OrphanCharge>([
+      {
+        $match: {
+          reason: { $in: chargeReasonSchema.options },
+          createdAt: { $gte: from, $lte: to },
+        },
+      },
+      {
+        $lookup: {
+          from: RenderJob.collection.collectionName,
+          localField: "jobId",
+          foreignField: "_id",
+          as: "job",
+        },
+      },
+      { $match: { job: { $size: 0 } } },
       {
         $lookup: {
           from: LedgerEntry.collection.collectionName,
@@ -30,20 +43,6 @@ export class Repo {
         },
       },
       { $match: { "sameJob.reason": { $ne: ledgerReasonSchema.enum.refund } } },
-      {
-        $lookup: {
-          from: RenderJob.collection.collectionName,
-          localField: "jobId",
-          foreignField: "_id",
-          as: "job",
-        },
-      },
-      {
-        $match: {
-          $or: [{ job: { $size: 0 } }, { "job.status": { $in: terminalFailureSchema.options } }],
-        },
-      },
-      { $sort: { createdAt: 1 } },
       { $project: { userId: 1, jobId: 1, delta: 1 } },
     ]).exec();
   }

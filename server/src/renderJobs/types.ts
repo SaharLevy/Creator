@@ -1,5 +1,5 @@
 import { type renderJobKindSchema, renderJobStatusSchema } from "@creator/shared";
-import type { HydratedDocument, InferRawDocTypeFromSchema, InferSchemaType } from "mongoose";
+import type { HydratedDocument, InferRawDocTypeFromSchema, InferSchemaType, Types } from "mongoose";
 import { z } from "zod";
 import type { renderJobSchema, sheetJobSchema, videoJobSchema } from "./model.js";
 
@@ -60,6 +60,13 @@ export const activeStatusSchema = renderJobStatusSchema.extract(["queued", "proc
 /** The statuses a failed job can end in. `extract` refuses a name that isn't a status. */
 export const terminalFailureSchema = renderJobStatusSchema.extract(["failed", "nsfw", "canceled"]);
 export type TerminalFailure = z.infer<typeof terminalFailureSchema>;
+
+/** A failed paid job the settle sweep will refund. */
+export interface UnrefundedJob {
+  _id: Types.ObjectId;
+  userId: Types.ObjectId;
+  creditsHeld: number;
+}
 
 /** One reconciler sweep's counts, for the worker's log line. */
 export interface ReconcileResult {

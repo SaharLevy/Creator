@@ -23,7 +23,7 @@ async function balance(): Promise<number> {
 
 /** A paid render job as `createVideoJob` writes it, without steps or a queue. */
 async function paidJob(credits = 10) {
-  const charge = await Manager.charge(userId, credits);
+  const charge = await Manager.charge(userId, credits, "render");
   const job = await RenderJobRepo.createVideoJob({
     _id: charge.jobId,
     creditsHeld: charge.credits,
@@ -39,8 +39,8 @@ async function paidJob(credits = 10) {
 it("lets only one of two charges spend the last credits", async () => {
   await fund(userId, 10);
   const results = await Promise.allSettled([
-    Manager.charge(userId, 10),
-    Manager.charge(userId, 10),
+    Manager.charge(userId, 10, "render"),
+    Manager.charge(userId, 10, "render"),
   ]);
   expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   expect(results.find((r) => r.status === "rejected")).toMatchObject({
@@ -65,16 +65,18 @@ it("refunds a failed job once, however many times it is failed and settled", asy
 describe("settle", () => {
   it("refunds a charge whose job was never written, once it is old enough", async () => {
     await fund(userId, 100);
-    await Manager.charge(userId, 10);
+    await Manager.charge(userId, 10, "render");
     expect(await Manager.settle(new Date(Date.now() + MINUTE))).toBe(0);
     expect(await Manager.settle(new Date(Date.now() + 10 * MINUTE))).toBe(1);
     expect(await balance()).toBe(100);
   });
 
-  it("refunds a failed job whose refund was lost, and leaves a running one charged", async () => {
+  it("refunds a lost refund even when the job failed days after its charge", async () => {
     await fund(userId, 100);
     const lost = await paidJob();
     await paidJob();
+    const twoDaysAgo = new Date(Date.now() - 48 * 60 * MINUTE);
+    await LedgerEntry.collection.updateMany({}, { $set: { createdAt: twoDaysAgo } });
     await RenderJobRepo.markFailed(lost.job._id, "failed", "vendor_failed", "boom");
     expect(await Manager.settle(new Date(Date.now() + 10 * MINUTE))).toBe(1);
     expect(await balance()).toBe(90);

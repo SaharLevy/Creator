@@ -2,6 +2,7 @@ import {
   characterConsent,
   characterStatusSchema,
   errorCodeSchema,
+  ledgerReasonSchema,
   MIN_USABLE_PHOTOS,
   moderationStatusSchema,
 } from "@creator/shared";
@@ -51,7 +52,9 @@ export class Manager {
    * Two writes, character then job, with no transaction (those are kept
    * to credit moves). If the job write fails, the character is left `pending`
    * with nothing working on it; `failOrphans` finds it after
-   * `ORPHAN_AFTER_MS` and marks it `failed`, so the user can retry.
+   * `ORPHAN_AFTER_MS` and marks it `failed`, so the user can retry, and
+   * `LedgerManager.settle` refunds its charge. A character write that fails
+   * is refunded at once: no job can exist yet.
    */
   static async create(
     userId: Types.ObjectId,
@@ -62,18 +65,28 @@ export class Manager {
     }
     const assets = await AssetRepo.findManyOwned(newCharacter.assetIds, userId);
     const usable = usablePhotos(assets);
-    const charge = await LedgerManager.charge(userId, SHEET_COST_CREDITS);
-
-    const character = await Repo.create({
+    const charge = await LedgerManager.charge(
       userId,
-      label: newCharacter.label,
-      assetIds: usable.map((a) => a._id),
-      consent: {
-        version: characterConsent.version,
-        wording: characterConsent.wording,
-        acceptedAt: new Date(),
-      },
-    });
+      SHEET_COST_CREDITS,
+      ledgerReasonSchema.enum.sheet
+    );
+
+    let character: CharacterDoc;
+    try {
+      character = await Repo.create({
+        userId,
+        label: newCharacter.label,
+        assetIds: usable.map((a) => a._id),
+        consent: {
+          version: characterConsent.version,
+          wording: characterConsent.wording,
+          acceptedAt: new Date(),
+        },
+      });
+    } catch (err) {
+      await LedgerManager.refund(userId, charge);
+      throw err;
+    }
     const job = await RenderJobManager.createSheetJob(
       character,
       usable.map((a) => a.storageKey),
@@ -98,7 +111,11 @@ export class Manager {
       throw new ConflictError(errorCodeSchema.enum.sheet_in_progress);
     }
     const usable = usablePhotos(await AssetRepo.findManyOwned(current.assetIds, userId));
-    const charge = await LedgerManager.charge(userId, SHEET_COST_CREDITS);
+    const charge = await LedgerManager.charge(
+      userId,
+      SHEET_COST_CREDITS,
+      ledgerReasonSchema.enum.sheet
+    );
     const character = await Repo.claimForSheet(id, userId);
     if (!character) {
       await LedgerManager.refund(userId, charge);
