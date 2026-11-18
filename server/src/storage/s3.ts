@@ -24,6 +24,15 @@ export interface S3Config {
 }
 
 /**
+ * Without these the SDK waits forever, and a hung call holds a finalize slot
+ * past the reconciler's release, so a second worker repeats the work. The
+ * timeout is on an idle socket, not the whole request: a large master upload
+ * that keeps moving is never cut off.
+ */
+const CONNECT_TIMEOUT_MS = 5_000;
+const IDLE_TIMEOUT_MS = 30_000;
+
+/**
  * Cloudflare R2 through the S3 API. R2 was chosen for zero egress: a share
  * link is two hundred people streaming the same file, and on S3 that is the
  * second-biggest bill after the vendor. Nothing here is R2-specific — point
@@ -41,6 +50,7 @@ export class S3Storage implements Storage {
       region: config.region,
       forcePathStyle: true,
       credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+      requestHandler: { connectionTimeout: CONNECT_TIMEOUT_MS, socketTimeout: IDLE_TIMEOUT_MS },
     });
   }
 

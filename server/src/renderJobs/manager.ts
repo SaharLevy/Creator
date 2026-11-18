@@ -326,7 +326,7 @@ export class Manager {
         job.kind === renderJobKindSchema.enum.render &&
         step.type === renderStepTypeSchema.enum.ffmpeg
       ) {
-        await Manager.collectFfmpeg(job, step, scratch);
+        await Manager.releaseOnFailure(job, step, () => Manager.collectFfmpeg(job, step, scratch));
       } else {
         await Manager.collectVendor(job, step, scratch);
       }
@@ -720,17 +720,31 @@ export class Manager {
     store: () => Promise<void>
   ): Promise<void> {
     const delivered = step.deliveredAt ? step : ((await StepRepo.markDelivered(step)) ?? step);
+    await Manager.releaseOnFailure(job, delivered, store);
+  }
+
+  /**
+   * Runs `work` on a claimed step. A failure that isn't permanent (a passing
+   * storage or database error) releases the claim at once and counts it,
+   * rather than holding it until the reconciler's collect timeout. Once
+   * `MAX_COLLECT_FAILURES` is reached the step gives up (`giveUpCollect`).
+   */
+  private static async releaseOnFailure(
+    job: RenderJobDoc,
+    step: RenderStepDoc,
+    work: () => Promise<void>
+  ): Promise<void> {
     try {
-      await store();
+      await work();
     } catch (err) {
       if (err instanceof PermanentError) throw err;
       const detail = `storing failed: ${messageOf(err)}`;
-      if (delivered.collectFailures + 1 < MAX_COLLECT_FAILURES) {
-        console.error(`[collect] step ${delivered._id}: ${detail}, will retry`);
-        await StepRepo.releaseAfterFailure(delivered);
+      if (step.collectFailures + 1 < MAX_COLLECT_FAILURES) {
+        console.error(`[collect] step ${step._id}: ${detail}, will retry`);
+        await StepRepo.releaseAfterFailure(step);
         return;
       }
-      await Manager.giveUpCollect(job, delivered, detail);
+      await Manager.giveUpCollect(job, step, detail);
     }
   }
 
