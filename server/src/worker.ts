@@ -8,6 +8,7 @@ import {
   type RendersJob,
   redisConnection,
 } from "./config/queues.js";
+import { Manager as LedgerManager } from "./creditLedger/manager.js";
 import { Manager as ProjectManager } from "./projects/manager.js";
 import { Manager as RenderJobManager } from "./renderJobs/manager.js";
 import type { ReconcileResult } from "./renderJobs/types.js";
@@ -74,6 +75,7 @@ async function sweep(): Promise<void> {
     ["orphanCharacters", () => CharacterManager.failOrphans()],
     ["orphanProjects", () => ProjectManager.failOrphans()],
     ["purged", () => CharacterManager.purgeDeleted()],
+    ["refunds", () => LedgerManager.settle()],
   ];
   for (const [name, run] of sweeps) {
     try {

@@ -10,13 +10,14 @@ import { model, Schema } from "mongoose";
  * non-Stripe row would collide with the first.
  *
  * `{ jobId, reason }` is unique for the same reason, on refunds: a job has
- * one `render` row and at most one `refund` row, so if finalize and the
- * reconciler both decide to refund a job, the second insert fails instead of
- * paying the user back twice. Partial on `jobId` being set, so purchases and
- * grants (no job) never collide. The refund code (not built yet) will treat
+ * one charge row (`render` or `sheet`) and at most one `refund` row, so if
+ * finalize and the reconciler both decide to refund a job, the second insert
+ * fails instead of paying the user back twice. Partial on `jobId` being set,
+ * so purchases and grants (no job) never collide. `Manager.refund` treats
  * that duplicate-key error as "already refunded". The plain `jobId` index is
  * for reads: Mongo only uses a partial index when the query repeats its
  * filter, so `find({ jobId })` would otherwise scan the ledger.
+ * `{ reason, createdAt }` is the settle sweep's: recent charges only.
  */
 const ledgerEntrySchema = new Schema(
   {
@@ -30,6 +31,7 @@ const ledgerEntrySchema = new Schema(
 );
 
 ledgerEntrySchema.index({ userId: 1, createdAt: -1 });
+ledgerEntrySchema.index({ reason: 1, createdAt: 1 });
 ledgerEntrySchema.index({ jobId: 1 });
 ledgerEntrySchema.index(
   { jobId: 1, reason: 1 },

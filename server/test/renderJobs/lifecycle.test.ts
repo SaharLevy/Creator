@@ -22,8 +22,10 @@ import { Repo as StepRepo } from "../../src/renderSteps/repo.js";
 import { DiskStorage } from "../../src/storage/disk.js";
 import { setStorage } from "../../src/storage/index.js";
 import { Repo as TemplateRepo } from "../../src/templates/repo.js";
+import { User } from "../../src/users/model.js";
 import { FakeProvider } from "../../src/video/fake.js";
 import { setProvider } from "../../src/video/index.js";
+import { fund } from "../setup/credits.js";
 import { useMongo } from "../setup/mongo.js";
 
 /**
@@ -39,6 +41,12 @@ let fake: FakeProvider;
 const rendersQ: RendersJob[] = [];
 const finalizeQ: FinalizeJob[] = [];
 const userId = new Types.ObjectId();
+
+beforeEach(() => fund(userId));
+
+async function balance(): Promise<number> {
+  return (await User.findById(userId).orFail().exec()).creditBalance;
+}
 
 function clip(path: string, seconds: number): void {
   execFileSync("ffmpeg", [
@@ -260,6 +268,7 @@ describe("sheet job", () => {
     fake.willRefuse = true;
     const character = await makeReadyCharacter();
     expect(character.status).toBe("rejected");
+    expect(await balance()).toBe(1000);
     const jobs = await JobRepo.listByProject(new Types.ObjectId());
     expect(jobs).toHaveLength(0);
   });
@@ -526,6 +535,7 @@ describe("render job", () => {
     expect(failed?.failureCode).toBe("duration_mismatch");
     const [job] = await JobRepo.listByProject(project._id);
     expect(job?.failureDetail).toMatch(/5\.00s for a 3s template/);
+    expect(await balance()).toBe(999);
   });
 
   it("maps a vendor refusal to nsfw", async () => {

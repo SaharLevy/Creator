@@ -1,5 +1,5 @@
 import { type renderJobKindSchema, renderJobStatusSchema } from "@creator/shared";
-import type { HydratedDocument, InferRawDocTypeFromSchema, InferSchemaType } from "mongoose";
+import type { HydratedDocument, InferRawDocTypeFromSchema, InferSchemaType, Types } from "mongoose";
 import { z } from "zod";
 import type { renderJobSchema, sheetJobSchema, videoJobSchema } from "./model.js";
 
@@ -22,9 +22,13 @@ export type SheetJobDoc = HydratedDocument<SheetJobData>;
 export type VideoJobDoc = HydratedDocument<VideoJobData>;
 export type RenderJobDoc = SheetJobDoc | VideoJobDoc;
 
-type NewJobBase = Pick<InferRawDocTypeFromSchema<typeof renderJobSchema>, "userId" | "provider">;
+type NewJobBase = Pick<InferRawDocTypeFromSchema<typeof renderJobSchema>, "userId" | "provider"> &
+  Partial<Pick<InferRawDocTypeFromSchema<typeof renderJobSchema>, "_id" | "creditsHeld">>;
 
-/** What a caller supplies; `kind` comes from the model, the rest from schema defaults. */
+/**
+ * What a caller supplies; `kind` comes from the model, the rest from schema
+ * defaults. A paid job brings `_id` and `creditsHeld` from its charge.
+ */
 export type NewSheetJob = NewJobBase &
   Omit<InferRawDocTypeFromSchema<typeof sheetJobSchema>, "_id">;
 export type NewVideoJob = NewJobBase &
@@ -56,6 +60,13 @@ export const activeStatusSchema = renderJobStatusSchema.extract(["queued", "proc
 /** The statuses a failed job can end in. `extract` refuses a name that isn't a status. */
 export const terminalFailureSchema = renderJobStatusSchema.extract(["failed", "nsfw", "canceled"]);
 export type TerminalFailure = z.infer<typeof terminalFailureSchema>;
+
+/** A failed paid job the settle sweep will refund. */
+export interface UnrefundedJob {
+  _id: Types.ObjectId;
+  userId: Types.ObjectId;
+  creditsHeld: number;
+}
 
 /** One reconciler sweep's counts, for the worker's log line. */
 export interface ReconcileResult {

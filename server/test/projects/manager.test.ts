@@ -15,8 +15,10 @@ import { RenderJob } from "../../src/renderJobs/model.js";
 import { DiskStorage } from "../../src/storage/disk.js";
 import { setStorage } from "../../src/storage/index.js";
 import { Repo as TemplateRepo } from "../../src/templates/repo.js";
+import { User } from "../../src/users/model.js";
 import { FakeProvider } from "../../src/video/fake.js";
 import { setProvider } from "../../src/video/index.js";
+import { fund } from "../setup/credits.js";
 import { useMongo } from "../setup/mongo.js";
 
 /**
@@ -34,6 +36,8 @@ const finalizeQ: FinalizeJob[] = [];
 const reExportQ: FinalizeJob[] = [];
 const userId = new Types.ObjectId();
 const otherUserId = new Types.ObjectId();
+
+beforeEach(() => fund(userId));
 
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "creator-projects-"));
@@ -105,6 +109,10 @@ async function makeTemplate() {
   });
 }
 
+async function balance(): Promise<number> {
+  return (await User.findById(userId).orFail().exec()).creditBalance;
+}
+
 /** Ready without running a sheet job: the sheet keys are written directly. */
 async function makeReadyCharacter(owner: Types.ObjectId = userId) {
   const assetIds: Types.ObjectId[] = [];
@@ -170,6 +178,18 @@ describe("requestRender", () => {
     });
     expect(await RenderJob.countDocuments({ projectId: project._id })).toBe(1);
     expect(rendersQ).toHaveLength(1);
+    expect(await balance()).toBe(990);
+  });
+
+  it("refuses with insufficient_credits and leaves the project untouched", async () => {
+    const project = await makeProject((await makeTemplate())._id);
+    await fund(userId, 9);
+    await expect(Manager.requestRender(project._id, userId)).rejects.toMatchObject({
+      code: "insufficient_credits",
+    });
+    expect((await Repo.findById(project._id, userId)).status).toBe("draft");
+    expect(await RenderJob.countDocuments({ projectId: project._id })).toBe(0);
+    expect(await balance()).toBe(9);
   });
 });
 
@@ -272,6 +292,7 @@ describe("updateOverlay", () => {
     });
     expect(await RenderJob.countDocuments({ projectId: project._id })).toBe(2);
     expect(reExportQ).toHaveLength(1);
+    expect(await balance()).toBe(990);
   });
 
   it("lets only one of an overlay edit and a paid render claim the project", async () => {
@@ -286,5 +307,6 @@ describe("updateOverlay", () => {
       code: "render_in_progress",
     });
     expect(await RenderJob.countDocuments({ projectId: project._id })).toBe(2);
+    expect(await balance()).toBe(results[1].status === "fulfilled" ? 980 : 990);
   });
 });

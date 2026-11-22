@@ -171,6 +171,8 @@ too expensive for a solo pre-MVP project.
 - **`VENDOR_MAX_CONCURRENCY` is an env var.** It starts at 2 on a new vendor
   account. Never a constant.
 - **Redis needs `--maxmemory-policy noeviction`** or BullMQ silently fails jobs.
+- **Mongo must be a replica set** (one node is fine). Credit moves run in a
+  transaction, and a standalone mongod refuses them.
 - **Credits are reserved, then captured or released.** The vendor returns an
   estimate at submit, not a final charge.
 

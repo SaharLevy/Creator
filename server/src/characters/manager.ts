@@ -1,12 +1,15 @@
 import {
   characterConsent,
+  characterStatusSchema,
   errorCodeSchema,
+  ledgerReasonSchema,
   MIN_USABLE_PHOTOS,
   moderationStatusSchema,
 } from "@creator/shared";
 import type { Types } from "mongoose";
 import { Repo as AssetRepo } from "../assets/repo.js";
 import type { AssetDoc } from "../assets/types.js";
+import { Manager as LedgerManager } from "../creditLedger/manager.js";
 import { sheetStorageKeys } from "../media/sheetSplit.js";
 import { Manager as RenderJobManager } from "../renderJobs/manager.js";
 import { Repo as RenderJobRepo } from "../renderJobs/repo.js";
@@ -19,6 +22,14 @@ import type { CharacterDoc, CharacterResponse, CreateCharacterInput } from "./ty
 
 /** Long enough that a character created a second ago still has its job write in flight. */
 export const ORPHAN_AFTER_MS = 5 * 60 * 1000;
+
+/**
+ * Every sheet is charged, a redo included (decided 2026-09-25). One credit
+ * is about 3–4× the ~$0.14 call at a 10-credit template's price per credit.
+ * Placeholder until Stripe pricing; whether the first sheet is free is
+ * still open.
+ */
+export const SHEET_COST_CREDITS = 1;
 
 /** How long a deleted character's likeness is kept before it is gone for good. */
 export const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -38,10 +49,12 @@ export class Manager {
    * the sheet job is queued straight away, so a character is `pending` from
    * its first second and `ready` about forty seconds later.
    *
-   * Two writes, character then job, with no transaction (Mongo runs
-   * standalone). If the job write fails, the character is left `pending`
+   * Two writes, character then job, with no transaction (those are kept
+   * to credit moves). If the job write fails, the character is left `pending`
    * with nothing working on it; `failOrphans` finds it after
-   * `ORPHAN_AFTER_MS` and marks it `failed`, so the user can retry.
+   * `ORPHAN_AFTER_MS` and marks it `failed`, so the user can retry, and
+   * `LedgerManager.settle` refunds its charge. A character write that fails
+   * is refunded at once: no job can exist yet.
    */
   static async create(
     userId: Types.ObjectId,
@@ -52,20 +65,32 @@ export class Manager {
     }
     const assets = await AssetRepo.findManyOwned(newCharacter.assetIds, userId);
     const usable = usablePhotos(assets);
-
-    const character = await Repo.create({
+    const charge = await LedgerManager.charge(
       userId,
-      label: newCharacter.label,
-      assetIds: usable.map((a) => a._id),
-      consent: {
-        version: characterConsent.version,
-        wording: characterConsent.wording,
-        acceptedAt: new Date(),
-      },
-    });
+      SHEET_COST_CREDITS,
+      ledgerReasonSchema.enum.sheet
+    );
+
+    let character: CharacterDoc;
+    try {
+      character = await Repo.create({
+        userId,
+        label: newCharacter.label,
+        assetIds: usable.map((a) => a._id),
+        consent: {
+          version: characterConsent.version,
+          wording: characterConsent.wording,
+          acceptedAt: new Date(),
+        },
+      });
+    } catch (err) {
+      await LedgerManager.refund(userId, charge);
+      throw err;
+    }
     const job = await RenderJobManager.createSheetJob(
       character,
-      usable.map((a) => a.storageKey)
+      usable.map((a) => a.storageKey),
+      charge
     );
     return { character, job };
   }
@@ -73,20 +98,33 @@ export class Manager {
   /**
    * A new sheet is a new generation; the old one is never overwritten. The
    * photos are checked again, because moderation can change after the
-   * character was made. That check throws before the claim, so too few
-   * usable photos never claims the sheet or reaches the vendor.
+   * character was made. That check throws before the charge and the claim,
+   * so too few usable photos never costs credits or reaches the vendor. A
+   * request that loses the claim race is refunded at once.
    */
   static async regenerateSheet(
     id: Types.ObjectId,
     userId: Types.ObjectId
   ): Promise<{ character: CharacterDoc; job: SheetJobDoc }> {
     const current = await Repo.findById(id, userId);
+    if (current.status === characterStatusSchema.enum.pending) {
+      throw new ConflictError(errorCodeSchema.enum.sheet_in_progress);
+    }
     const usable = usablePhotos(await AssetRepo.findManyOwned(current.assetIds, userId));
+    const charge = await LedgerManager.charge(
+      userId,
+      SHEET_COST_CREDITS,
+      ledgerReasonSchema.enum.sheet
+    );
     const character = await Repo.claimForSheet(id, userId);
-    if (!character) throw new ConflictError(errorCodeSchema.enum.sheet_in_progress);
+    if (!character) {
+      await LedgerManager.refund(userId, charge);
+      throw new ConflictError(errorCodeSchema.enum.sheet_in_progress);
+    }
     const job = await RenderJobManager.createSheetJob(
       character,
-      usable.map((a) => a.storageKey)
+      usable.map((a) => a.storageKey),
+      charge
     );
     return { character, job };
   }

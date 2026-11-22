@@ -69,7 +69,7 @@ afterAll(() => {
 
 /** A user and a cookie for them, without paying for a real password hash. */
 async function signedIn(email = "noam@example.com") {
-  const user = await User.create({ email, passwordHash: "unused" });
+  const user = await User.create({ email, passwordHash: "unused", creditBalance: 100 });
   return { user, cookie: `${SESSION_COOKIE}=${await signSession(user._id)}` };
 }
 

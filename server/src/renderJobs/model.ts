@@ -89,6 +89,7 @@ const videoJobSchema = new Schema({
 renderJobSchema.index({ projectId: 1 });
 renderJobSchema.index({ characterId: 1 });
 renderJobSchema.index({ status: 1, createdAt: 1 });
+renderJobSchema.index({ status: 1, finishedAt: 1 });
 
 /** Reads go through `RenderJob`; creates go through the kind's own model, which sets `kind`. */
 export const RenderJob = model("RenderJob", renderJobSchema);

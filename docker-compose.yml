@@ -14,20 +14,32 @@ x-node-service: &node-service
 
 x-server-env: &server-env
   NODE_ENV: development
-  MONGO_URL: mongodb://mongo:27017/creator
+  MONGO_URL: mongodb://mongo:27017/creator?directConnection=true
   REDIS_URL: redis://redis:6379
   PORT: "4000"
 
 services:
+  # A single-node replica set, not standalone, because transactions need one.
+  # Only credit moves use them (ledger row + balance in one unit). The
+  # healthcheck initiates the set on first start, and reports healthy only
+  # once the node is primary and takes writes.
+  # Clients connect with directConnection=true, so a host-side client never
+  # tries to resolve the member name `mongo`.
   mongo:
     image: mongo:8
     restart: unless-stopped
+    command: ["--replSet", "rs0", "--bind_ip_all"]
     ports:
       - "27017:27017"
     volumes:
       - mongo-data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { rs.status() } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }) }; if (!db.hello().isWritablePrimary) quit(1)"
       interval: 10s
       timeout: 5s
       retries: 5

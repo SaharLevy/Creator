@@ -3,12 +3,14 @@ import {
   characterStatusSchema,
   errorCodeSchema,
   fieldKindSchema,
+  ledgerReasonSchema,
   projectStatusSchema,
   templateStatusSchema,
 } from "@creator/shared";
 import type { Types } from "mongoose";
 import { Repo as CharacterRepo } from "../characters/repo.js";
 import type { CharacterDoc } from "../characters/types.js";
+import { Manager as LedgerManager } from "../creditLedger/manager.js";
 import { FONTS } from "../media/overlay.js";
 import {
   overlayLines,
@@ -125,6 +127,11 @@ export class Manager {
    * a second click finds the project already `rendering`. New answers ride
    * on the claim, which is the only way a `diegetic` one changes once the
    * video exists.
+   *
+   * Charged at the template's current price, before the claim, so a user
+   * without the credits never moves the project. A click that loses the
+   * claim race is refunded at once; an ordinary second click is refused
+   * before it is charged.
    */
   static async requestRender(
     id: Types.ObjectId,
@@ -132,18 +139,30 @@ export class Manager {
     fieldValues?: FieldValues
   ): Promise<VideoJobDoc> {
     const project = await Repo.findById(id, userId);
+    if (project.status === projectStatusSchema.enum.rendering) {
+      throw new ConflictError(errorCodeSchema.enum.render_in_progress);
+    }
     if (fieldValues) checkFieldValues(project.pipelineSnapshot.fieldSchema, fieldValues);
     const characters = await CharacterRepo.findManyOwned(project.characterIds, userId);
     const notReady = characters.find(
       (c) => c.status !== characterStatusSchema.enum.ready || c.sheetKeys.length === 0
     );
     if (notReady) throw new ConflictError(errorCodeSchema.enum.character_not_ready);
+    const template = await TemplateRepo.findById(project.templateId);
+    const charge = await LedgerManager.charge(
+      userId,
+      template.costCredits,
+      ledgerReasonSchema.enum.render
+    );
     const claimed = await Repo.claimForRender(id, userId, fieldValues);
-    if (!claimed) throw new ConflictError(errorCodeSchema.enum.render_in_progress);
+    if (!claimed) {
+      await LedgerManager.refund(userId, charge);
+      throw new ConflictError(errorCodeSchema.enum.render_in_progress);
+    }
     const ordered = claimed.characterIds.map(
       (characterId) => characters.find((c) => c._id.equals(characterId)) as CharacterDoc
     );
-    return RenderJobManager.createVideoJob(claimed, ordered);
+    return RenderJobManager.createVideoJob(claimed, ordered, charge);
   }
 
   /**
