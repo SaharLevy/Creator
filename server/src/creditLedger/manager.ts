@@ -55,6 +55,22 @@ export class Manager {
   }
 
   /**
+   * Adds credits that no job or payment explains, under `grant`. No job id,
+   * so the refund index never sees it. Same guard as `charge`: anything but
+   * a whole number of at least one is refused, or a negative grant would
+   * spend credits past the balance guard.
+   */
+  static async grant(userId: Types.ObjectId, credits: number): Promise<void> {
+    if (!Number.isInteger(credits) || credits < 1) {
+      throw new Error(`Refusing to grant ${credits} credits`);
+    }
+    await inTransaction(async (session) => {
+      await Repo.create({ userId, delta: credits, reason: ledgerReasonSchema.enum.grant }, session);
+      await UserRepo.addCredits(userId, credits, session);
+    });
+  }
+
+  /**
    * Gives a charge back in full. Safe to repeat: the unique `{ jobId, reason }`
    * index rejects a second refund row for the same job, which aborts that
    * call's transaction before its balance write. False when it was already

@@ -494,6 +494,7 @@ Vendors retry when they don't get a fast 200 — including when your handler suc
 /s/:shareSlug    server-rendered public page
 /api/share/:slug public project json
 /api/billing     packs · checkout-session · ledger · webhooks/stripe
+/api/credits     POST /dev-grant       ← dev only, ENABLE_DEV_CREDITS; +100 until Stripe
 /api/webhooks    POST /vendor          ← signature verified, idempotent
 ```
 

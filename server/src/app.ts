@@ -4,6 +4,7 @@ import express from "express";
 import { assetsDevRouter } from "./assets/devRouter.js";
 import { assetsRouter } from "./assets/router.js";
 import { charactersRouter } from "./characters/router.js";
+import { creditLedgerDevRouter } from "./creditLedger/devRouter.js";
 import { projectsDevRouter } from "./projects/devRouter.js";
 import { projectsRouter, shareRouter } from "./projects/router.js";
 import { templatesRouter } from "./templates/router.js";
@@ -24,7 +25,8 @@ import { webhooksRouter } from "./webhooks/router.js";
  * local disk. Each is mounted only on an explicit `ENABLE_DEV_*=true`, not
  * on `NODE_ENV`, so a misread environment can't expose it; and before its
  * slice's router, whose `requireAuth` would otherwise answer the cookieless
- * request with a 401.
+ * request with a 401. `creditLedgerDevRouter` stands in for Stripe checkout
+ * under `ENABLE_DEV_CREDITS`, on the same rule.
  */
 export function createApp(): express.Express {
   const app = express();
@@ -43,6 +45,7 @@ export function createApp(): express.Express {
   if (process.env.ENABLE_DEV_DOWNLOAD === "true") app.use("/api/projects", projectsDevRouter);
   app.use("/api/projects", projectsRouter);
   app.use("/api/share", shareRouter);
+  if (process.env.ENABLE_DEV_CREDITS === "true") app.use("/api/credits", creditLedgerDevRouter);
   app.use(errorHandler);
   return app;
 }
