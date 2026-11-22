@@ -89,8 +89,12 @@ export class FakeProvider implements VideoProvider {
     }
   }
 
+  editUsdPerSecond(): number {
+    return 0.1;
+  }
+
   estimateCostUsd(req: EditRequest | SheetRequest): number {
-    return "durationSeconds" in req ? req.durationSeconds * 0.1 : 0.1;
+    return "durationSeconds" in req ? req.durationSeconds * this.editUsdPerSecond() : 0.1;
   }
 
   reset(): void {
