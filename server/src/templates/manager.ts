@@ -20,8 +20,10 @@ export class Manager {
    * The authoring path. The price is fixed here, once, from the vendor's
    * rate, and never recomputed at render time: a job holds what it was
    * charged, and a rate change reprices only templates authored after it.
+   * The rate is the installed adapter's, so author with the real vendor:
+   * under `VIDEO_PROVIDER=fake` the price is the fake's.
    */
-  static create(authored: AuthoredTemplate): Promise<TemplateDoc> {
+  static async create(authored: AuthoredTemplate): Promise<TemplateDoc> {
     return Repo.create({
       ...authored,
       costCredits: priceCredits(authored.resolution, authored.durationSeconds),
@@ -69,10 +71,10 @@ export class Manager {
 
 /**
  * Vendor cost times markup, rounded up to whole credits. The cost is first
- * rounded to tenths of a cent, the precision vendor rates are published in
- * ($0.068/s): `0.14 * 25` is `3.5000000000000004`, and rounding up that
- * float would charge 22 credits for a price that is exactly 21. Whole cents
- * would be too coarse: dropping $0.068's last digit can undercharge.
+ * rounded to tenths of a cent: `0.14 * 25` is `3.5000000000000004`, and
+ * rounding up that float would charge 22 credits for a price that is
+ * exactly 21. Whole cents would be too coarse: a rate with a third decimal
+ * would lose it and could undercharge.
  */
 function priceCredits(resolution: Resolution, durationSeconds: number): number {
   const usdPerSecond = getProvider().editUsdPerSecond(resolution);
