@@ -40,11 +40,19 @@ export class Repo {
     ).exec();
   }
 
+  /**
+   * Throws on a missing user, so the caller's transaction aborts with it
+   * and no ledger row is left that no balance matches. `unauthorized` for
+   * the same reason as `findById`: the id came from a session or a job,
+   * and the account is gone.
+   */
   static async addCredits(
     id: Types.ObjectId,
     credits: number,
     session: ClientSession
   ): Promise<void> {
-    await User.updateOne({ _id: id }, { $inc: { creditBalance: credits } }, { session }).exec();
+    await User.findOneAndUpdate({ _id: id }, { $inc: { creditBalance: credits } }, { session })
+      .orFail(() => new UnauthorizedError(errorCodeSchema.enum.unauthorized))
+      .exec();
   }
 }

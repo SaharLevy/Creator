@@ -25,6 +25,13 @@ it("adds 100 credits with a matching grant row", async () => {
   expect(rows).toMatchObject([{ delta: 100, reason: ledgerReasonSchema.enum.grant }]);
 });
 
+it("refuses a session whose user is gone, leaving no ledger row", async () => {
+  const { user, cookie } = await signedIn();
+  await User.deleteOne({ _id: user._id }).exec();
+  await request(createApp()).post("/api/credits/dev-grant").set("Cookie", cookie).expect(401);
+  expect(await LedgerEntry.countDocuments({ userId: user._id })).toBe(0);
+});
+
 it("is not mounted without ENABLE_DEV_CREDITS", async () => {
   const { cookie } = await signedIn();
   delete process.env.ENABLE_DEV_CREDITS;
