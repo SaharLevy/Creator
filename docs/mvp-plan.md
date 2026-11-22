@@ -179,7 +179,7 @@ Same output, now durable, resumable and safe to run concurrently. Still no UI.
 Before any public UI. An unmetered generate button drains your vendor balance in a weekend.
 
 - [x] Credit ledger with atomic guarded deduction, modelling reserve → capture or release. The vendor returns an estimate at submit, not a final charge. A free re-export is also a `render` job: tell it apart by its first step being `ffmpeg` (no edit step), and never reserve or capture for it
-- [ ] Per-template cost resolved once at authoring time from the vendor rate, stored on the template. Wan bills output seconds only: prime $0.068 / $0.14 / $0.28 at 480p / 720p / 1080p
+- [x] Per-template cost resolved once at authoring time from the vendor rate, stored on the template (`templates/manager.ts` `create`). Wan bills output seconds only: prime $0.068 / $0.14 / $0.28 at 480p / 720p / 1080p. One credit sells for $0.50 at 3× vendor cost (decided 2026-11-23): Santa, 15s at 720p, is 13 credits
 - [x] Refund every failed job in full, partial refunds dropped (decided 2026-11-18): the user got no video either way. fal does not bill a failed request; on ffmpeg_error and collect_failed we absorb the vendor cost
 - [x] Charge credits for every sheet (~$0.14 cost); no free redo (decided 2026-09-25). Open: whether the first sheet is free — decide after the demographics batch
 - [ ] Stripe checkout, one credit pack

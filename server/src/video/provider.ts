@@ -117,6 +117,11 @@ export interface VideoProvider {
    * tries again later.
    */
   getStatus(ref: JobRef): Promise<JobStatus>;
+  /**
+   * The vendor's published price per second of edited video. Read once,
+   * when a template is authored, to set its credit price.
+   */
+  editUsdPerSecond(resolution: Resolution): number;
   /** Returns the event when the signature checks out, null when it does not. */
   verifyWebhook(
     rawBody: Buffer,

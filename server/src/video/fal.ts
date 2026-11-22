@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, verify as verifySignature } from "node:crypto";
 import { openAsBlob } from "node:fs";
 import { fileURLToPath } from "node:url";
+import type { Resolution } from "@creator/shared";
 import { ApiError, createFalClient, ValidationError } from "@fal-ai/client";
 import {
   type EditRequest,
@@ -223,8 +224,14 @@ export class FalProvider implements VideoProvider {
     return { providerJobId: body.request_id };
   }
 
+  editUsdPerSecond(resolution: Resolution): number {
+    return WAN_USD_PER_SECOND[resolution];
+  }
+
   estimateCostUsd(req: EditRequest | SheetRequest): number {
-    if ("durationSeconds" in req) return WAN_USD_PER_SECOND[req.resolution] * req.durationSeconds;
+    if ("durationSeconds" in req) {
+      return this.editUsdPerSecond(req.resolution) * req.durationSeconds;
+    }
     return SHEET_USD[req.quality];
   }
 

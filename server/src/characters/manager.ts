@@ -25,9 +25,8 @@ export const ORPHAN_AFTER_MS = 5 * 60 * 1000;
 
 /**
  * Every sheet is charged, a redo included (decided 2026-09-25). One credit
- * is about 3–4× the ~$0.14 call at a 10-credit template's price per credit.
- * Placeholder until Stripe pricing; whether the first sheet is free is
- * still open.
+ * sells for $0.50 (decided 2026-11-23), about 3.6× the ~$0.14 call. Whether
+ * the first sheet is free is still open.
  */
 export const SHEET_COST_CREDITS = 1;
 

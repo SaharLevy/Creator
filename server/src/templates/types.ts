@@ -10,3 +10,6 @@ export type OverlayDefaults = InferSchemaType<typeof overlayDefaultsSchema>;
 
 /** What a caller supplies; timestamps are Mongo's. */
 export type NewTemplate = Omit<TemplateData, "createdAt" | "updatedAt">;
+
+/** What an author supplies; the price comes from the vendor rate in `Manager.create`. */
+export type AuthoredTemplate = Omit<NewTemplate, "costCredits">;
