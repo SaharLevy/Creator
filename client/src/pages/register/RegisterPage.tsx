@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useLocation } from "react-router";
 import { useRegister } from "../../api/users";
 import { AuthForm } from "../../common/AuthForm/AuthForm";
+import { paths } from "../../common/paths";
 
 /**
  * The server signs a new account in on register, so there is no login step
@@ -27,7 +28,7 @@ export function RegisterPage() {
       footer={
         <>
           {t("register.footerPrompt")}{" "}
-          <Link component={RouterLink} to="/login" state={location.state}>
+          <Link component={RouterLink} to={paths.login} state={location.state}>
             {t("register.footerLink")}
           </Link>
         </>

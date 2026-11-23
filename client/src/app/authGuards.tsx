@@ -4,6 +4,7 @@ import { type Location, Navigate, Outlet, useLocation } from "react-router";
 import { useMe } from "../api/users";
 import { errorKey } from "../common/errorKey";
 import { FullPageSpinner } from "../common/FullPageSpinner/FullPageSpinner";
+import { paths } from "../common/paths";
 
 /**
  * Wraps every route that needs a session. Sends a guest to `/login`,
@@ -19,7 +20,7 @@ export function RequireAuth() {
   if (user) return <Outlet />;
   if (isError) return <Alert severity="error">{t(errorKey(error))}</Alert>;
   const from = `${location.pathname}${location.search}${location.hash}`;
-  return <Navigate to="/login" replace state={{ from }} />;
+  return <Navigate to={paths.login} replace state={{ from }} />;
 }
 
 /**
@@ -48,5 +49,5 @@ function redirectTarget(location: Location): string {
     from.startsWith("/") &&
     !from.startsWith("//") &&
     !from.includes("\\");
-  return inApp ? from : "/";
+  return inApp ? from : paths.home;
 }

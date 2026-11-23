@@ -1,4 +1,5 @@
 import { createBrowserRouter, Navigate } from "react-router";
+import { paths } from "../common/paths";
 import { HomePage } from "../pages/home/HomePage";
 import { LoginPage } from "../pages/login/LoginPage";
 import { RegisterPage } from "../pages/register/RegisterPage";
@@ -9,13 +10,13 @@ export const router = createBrowserRouter([
   {
     element: <RequireGuest />,
     children: [
-      { path: "/login", element: <LoginPage /> },
-      { path: "/register", element: <RegisterPage /> },
+      { path: paths.login, element: <LoginPage /> },
+      { path: paths.register, element: <RegisterPage /> },
     ],
   },
   {
     element: <RequireAuth />,
-    children: [{ path: "/", element: <HomePage /> }],
+    children: [{ path: paths.home, element: <HomePage /> }],
   },
-  { path: "*", element: <Navigate to="/" replace /> },
+  { path: "*", element: <Navigate to={paths.home} replace /> },
 ]);

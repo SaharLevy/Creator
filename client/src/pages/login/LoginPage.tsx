@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useLocation } from "react-router";
 import { useLogin } from "../../api/users";
 import { AuthForm } from "../../common/AuthForm/AuthForm";
+import { paths } from "../../common/paths";
 
 /** On success `RequireGuest` redirects, so this page never navigates itself. */
 export function LoginPage() {
@@ -24,7 +25,7 @@ export function LoginPage() {
       footer={
         <>
           {t("login.footerPrompt")}{" "}
-          <Link component={RouterLink} to="/register" state={location.state}>
+          <Link component={RouterLink} to={paths.register} state={location.state}>
             {t("login.footerLink")}
           </Link>
         </>
