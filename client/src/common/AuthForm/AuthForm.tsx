@@ -17,7 +17,11 @@ type AuthFormProps = {
   passwordHint: string;
   passwordAutoComplete: "current-password" | "new-password";
   pending: boolean;
-  /** The failed submit, shown by its error code (`bad_credentials`, `email_taken`, ...). */
+  /**
+   * The last failed submit, shown by its error code (`bad_credentials`,
+   * `email_taken`, ...). Hidden while a field is invalid: it belongs to the
+   * previous attempt, not the one on screen.
+   */
   error: Error | null;
   onSubmit: (body: LoginBody) => void;
   footer: ReactNode;
@@ -53,7 +57,9 @@ export function AuthForm(props: AuthFormProps) {
           <Typography variant="h4" component="h1" align="center">
             {props.title}
           </Typography>
-          {props.error && <Alert severity="error">{t(errorKey(props.error))}</Alert>}
+          {props.error && invalid.size === 0 && (
+            <Alert severity="error">{t(errorKey(props.error))}</Alert>
+          )}
           <TextField
             label={t("authForm.email")}
             type="email"

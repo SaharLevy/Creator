@@ -20,9 +20,8 @@
   },
   "home": {
     "title": "Creator",
-    "signedInAs": "Signed in as {{email}}",
-    "credits_one": "{{count}} credit",
-    "credits_other": "{{count}} credits",
+    "summary_one": "Signed in as {{email}} · {{count}} credit",
+    "summary_other": "Signed in as {{email}} · {{count}} credits",
     "logout": "Log out"
   },
   "errors": {
@@ -31,6 +30,6 @@
     "bad_credentials": "Wrong email or password.",
     "email_taken": "That email already has an account. Log in instead.",
     "rate_limited": "Too many attempts. Wait a few minutes and try again.",
-    "validation_failed": "Check the highlighted fields and try again."
+    "validation_failed": "Check your email and password and try again."
   }
 }

@@ -151,7 +151,8 @@ Rules marked **[lint]** are enforced by a Biome plugin in `biome/`, so
   (`autoComplete="email"`) are not user text.
 - **Styles live in a `.style.ts` beside the component**, as named components
   built with `styled` from `@mui/material/styles` (never `@emotion/styled`),
-  reading `theme.spacing` / `theme.palette` instead of raw values. Inline
+  reading `theme.spacing` / `theme.palette` for spacing and colour instead
+  of raw values (a layout width such as `maxWidth: 400` may be literal). Inline
   `sx` only for a one-off tweak of at most two properties (`sx={{ mt: 2 }}`).
 - **One folder per component**: `common/AuthForm/AuthForm.tsx` +
   `AuthForm.style.ts`. A page's own components go in

@@ -10,7 +10,8 @@ export const queryClient = new QueryClient({
     queries: {
       retry: (failureCount, error) =>
         failureCount < 1 &&
-        !(error instanceof ApiError && error.status >= 400 && error.status < 500),
+        error instanceof ApiError &&
+        (error.status === 0 || error.status >= 500),
     },
   },
 });

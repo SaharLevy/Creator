@@ -76,9 +76,12 @@ export function useLogout() {
  * query, so nothing from the previous account survives, including after a
  * session that simply expired. `me` itself is updated, never removed:
  * `RequireAuth` keeps observing the entry it subscribed to, and a removed
- * entry would leave it showing the old user.
+ * entry would leave it showing the old user. A `me` fetch already in flight
+ * (a window-focus refetch) is cancelled first, or it could land after the
+ * write and put the old account back.
  */
-function switchAccount(queryClient: QueryClient, user: User | null): void {
+async function switchAccount(queryClient: QueryClient, user: User | null): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: meQueryKey });
   queryClient.setQueryData(meQueryKey, user);
   const meHash = hashKey(meQueryKey);
   queryClient.removeQueries({ predicate: (query) => query.queryHash !== meHash });
