@@ -10,7 +10,7 @@
     "lint": "biome lint .",
     "format": "biome format --write .",
     "check": "biome check --write .",
-    "typecheck": "npm run build -w shared && npm run typecheck -w server",
+    "typecheck": "npm run build -w shared && npm run typecheck -w server && npm run typecheck -w client",
     "test": "npm test -w server"
   },
   "devDependencies": {

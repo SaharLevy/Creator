@@ -35,7 +35,7 @@
     },
     {
       "path": "./biome/no-multiline-braceless-if.grit",
-      "includes": ["**/server/src/**"]
+      "includes": ["**/server/src/**", "**/client/src/**"]
     },
     {
       "path": "./biome/no-enum-alias.grit",
