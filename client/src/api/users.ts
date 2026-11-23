@@ -22,11 +22,11 @@ import { ApiError, request, requestNoContent } from "../common/api";
 export const meQueryKey = ["users", "me"] as const;
 
 export function register(body: RegisterBody): Promise<User> {
-  return request("/api/auth/register", userSchema, { method: "POST", body: JSON.stringify(body) });
+  return request("/api/auth/register", userSchema, { method: "POST", data: body });
 }
 
 export function login(body: LoginBody): Promise<User> {
-  return request("/api/auth/login", userSchema, { method: "POST", body: JSON.stringify(body) });
+  return request("/api/auth/login", userSchema, { method: "POST", data: body });
 }
 
 export function logout(): Promise<void> {

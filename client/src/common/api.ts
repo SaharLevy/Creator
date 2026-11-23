@@ -1,4 +1,5 @@
 import { type ErrorCode, errorCodeSchema, errorResponseSchema } from "@creator/shared";
+import axios, { type AxiosRequestConfig } from "axios";
 import type { z } from "zod";
 
 /**
@@ -34,14 +35,20 @@ export class ApiError extends Error {
 }
 
 /**
+ * The one axios instance. `withCredentials` sends the session cookie. Axios
+ * sets `Content-Type: application/json` only when there is a body, so a GET
+ * does not force a CORS preflight.
+ */
+const http = axios.create({ baseURL: API_URL, withCredentials: true });
+
+/**
  * Calls the API and parses the body with a schema from `@creator/shared`,
  * so a response that drifted from the contract fails here, not three
  * components later. The drift is logged and thrown as `internal`, keeping
- * Zod's issue dump off the screen. `credentials: "include"` sends the
- * session cookie.
+ * Zod's issue dump off the screen.
  */
-export async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit) {
-  const body = await send(path, init);
+export async function request<T>(path: string, schema: z.ZodType<T>, config?: AxiosRequestConfig) {
+  const body = await send(path, config);
   const parsed = schema.safeParse(body);
   if (parsed.success) return parsed.data;
   console.error(`Response from ${path} does not match its schema`, parsed.error.issues);
@@ -49,27 +56,29 @@ export async function request<T>(path: string, schema: z.ZodType<T>, init?: Requ
 }
 
 /** For endpoints that answer 204 with no body (logout). */
-export async function requestNoContent(path: string, init?: RequestInit): Promise<void> {
-  await send(path, init);
+export async function requestNoContent(path: string, config?: AxiosRequestConfig): Promise<void> {
+  await send(path, config);
 }
 
-/** `Content-Type` only when there is a body: on a GET it would force a CORS preflight. */
-async function send(path: string, init?: RequestInit): Promise<unknown> {
-  const headers = new Headers(init?.headers);
-  if (init?.body) headers.set("Content-Type", "application/json");
-  const response = await fetch(`${API_URL}${path}`, {
-    ...init,
-    credentials: "include",
-    headers,
-  }).catch(() => {
-    throw new ApiError(0, errorCodeSchema.enum.internal, `Network request to ${path} failed`);
-  });
-  const body: unknown = response.status === 204 ? null : await response.json().catch(() => null);
-  if (response.ok) return body;
-  const error = errorResponseSchema.safeParse(body);
-  if (!error.success) {
-    const message = `${path} answered ${response.status} without the error shape`;
-    throw new ApiError(response.status, errorCodeSchema.enum.internal, message);
+async function send(path: string, config?: AxiosRequestConfig): Promise<unknown> {
+  try {
+    const response = await http.request({ ...config, url: path });
+    return response.data;
+  } catch (error) {
+    throw toApiError(path, error);
   }
-  throw new ApiError(response.status, error.data.code, error.data.message, error.data.details);
+}
+
+/** No response at all (network down, CORS refused) is status `0`. */
+function toApiError(path: string, error: unknown): ApiError {
+  if (!axios.isAxiosError(error) || !error.response) {
+    return new ApiError(0, errorCodeSchema.enum.internal, `Network request to ${path} failed`);
+  }
+  const { status, data } = error.response;
+  const parsed = errorResponseSchema.safeParse(data);
+  if (!parsed.success) {
+    const message = `${path} answered ${status} without the error shape`;
+    return new ApiError(status, errorCodeSchema.enum.internal, message);
+  }
+  return new ApiError(status, parsed.data.code, parsed.data.message, parsed.data.details);
 }
