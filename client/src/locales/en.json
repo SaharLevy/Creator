@@ -1,0 +1,35 @@
+{
+  "authForm": {
+    "email": "Email",
+    "password": "Password",
+    "emailInvalid": "Enter a valid email address"
+  },
+  "login": {
+    "title": "Log in",
+    "submit": "Log in",
+    "passwordHint": "Enter your password",
+    "footerPrompt": "New here?",
+    "footerLink": "Create an account"
+  },
+  "register": {
+    "title": "Create your account",
+    "submit": "Create account",
+    "passwordHint": "At least 12 characters",
+    "footerPrompt": "Already have an account?",
+    "footerLink": "Log in"
+  },
+  "home": {
+    "title": "Creator",
+    "summary_one": "Signed in as {{email}} · {{count}} credit",
+    "summary_other": "Signed in as {{email}} · {{count}} credits",
+    "logout": "Log out"
+  },
+  "errors": {
+    "internal": "Something went wrong. Try again in a moment.",
+    "network": "Can't reach the server. Try again in a moment.",
+    "bad_credentials": "Wrong email or password.",
+    "email_taken": "That email already has an account. Log in instead.",
+    "rate_limited": "Too many attempts. Wait a few minutes and try again.",
+    "validation_failed": "Check your email and password and try again."
+  }
+}

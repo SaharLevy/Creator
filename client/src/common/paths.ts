@@ -1,0 +1,9 @@
+/**
+ * Every page's URL, named. The router and every link read from here, so a
+ * path changes in one place instead of in each `to="..."`.
+ */
+export const paths = {
+  home: "/",
+  login: "/login",
+  register: "/register",
+} as const;

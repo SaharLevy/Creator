@@ -142,7 +142,26 @@ Rules marked **[lint]** are enforced by a Biome plugin in `biome/`, so
 - **`details` lines read `"key: message"`**, the same shape `validation_failed`
   uses, so the client finds the field the same way for every code.
 
-## 8. PRs
+## 8. Client
+
+- **No user-facing text in components.** Every string a user reads lives in
+  `client/src/locales/en.json` and is read through `t("page.key")` from
+  react-i18next, so a second language is a new JSON file, not a hunt through
+  JSX. Keys are type-checked against `en.json`. Brand names and code values
+  (`autoComplete="email"`) are not user text.
+- **Styles live in a `.style.ts` beside the component**, as named components
+  built with `styled` from `@mui/material/styles` (never `@emotion/styled`),
+  reading `theme.spacing` / `theme.palette` for spacing and colour instead
+  of raw values (a layout width such as `maxWidth: 400` may be literal). Inline
+  `sx` only for a one-off tweak of at most two properties (`sx={{ mt: 2 }}`).
+- **One folder per component**: `common/AuthForm/AuthForm.tsx` +
+  `AuthForm.style.ts`. A page's own components go in
+  `pages/<page>/components/<Name>/`.
+- **Errors are shown by `code`, never by the server's `message`.** Use
+  `errorKey()` from `common/errorKey.ts`; a code without an `errors.*` entry
+  reads as `internal`.
+
+## 9. PRs
 
 - One slice or one concern per PR, under ~500 changed lines.
 - Throwaway scripts (`server/scripts/`) aren't reviewed. Say so in the PR
