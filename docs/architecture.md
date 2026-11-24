@@ -68,7 +68,7 @@ Your actual product. Everything else is machinery for running these.
 | version _[trap]_ | 1, 2, 3… | Bump it whenever you change the footage or the prompt. It's how you know which recipe an old project was built with, and how you spot "everything broke starting at v3". |
 | occasions[] | `['christmas']`, `['fun']` | An array with an enum, because one template often suits several occasions — and `fun` is for the ones that are just a scene worth being in. The enum stops `"Wedding"`, `"weddings"` and `"wedding "` from creeping in and quietly breaking your gallery filter. Multikey index — Mongo matches inside arrays natively. |
 | sourceVideoKey _[trap]_ | Storage key of your footage | The video every render edits. This is the file that *is* the template. Keep it private — never serve it directly. |
-| previewKey | Storage key of the gallery clip | The same footage, watermarked. What visitors watch. Watermark it once at authoring time, or an unwatermarked gallery is just a free download of your product. |
+| previewKey | Storage key of the gallery clip | The same footage, watermarked. What visitors watch. Watermark it once at authoring time, or an unwatermarked gallery is just a free download of your product. Leaves the API as `previewUrl`, a signed URL, as do `posterKey` and `heroImageKey` (`posterUrl`, `heroImageUrl`); see Parked. |
 | posterKey | Storage key of a 9:16 still | The card in every gallery row, and the hero's picture on a phone. One per template, authored in studio. |
 | heroImageKey | Storage key of a 16:9 still, or absent | The wide key art behind the home hero. Only a featured template needs one; the subject stays in the middle third so the title fits beside it. Required when `featured` is true. |
 | featured _[index]_ | Boolean, `false` | Picks the home hero by hand, because the most appealing template belongs there, not the newest. A partial unique index allows only one `true`: to swap, unset the old one first. A featured template that isn't `live`, or has no `heroImageKey` (a flag flipped by hand skips the model's check), means no hero. Not in the API response: `GET /templates/featured` is its own route. |
@@ -450,7 +450,7 @@ What follows is only the parts where a choice was made.
 
 ### Why `GET /templates/:slug` hides `pipeline` and `sourceVideoKey`
 
-The prompts are your product, and the source footage *is* the template — the two things a competitor would most like to have. The client needs `fieldSchema` to build a form and `previewKey` to play the watermarked sample. It never needs to know how the video is made. Strip both in the manager, not the router, so every caller gets the same treatment.
+The prompts are your product, and the source footage *is* the template — the two things a competitor would most like to have. The client needs `fieldSchema` to build a form and `previewUrl` (signed from `previewKey`) to play the watermarked sample. It never needs to know how the video is made. Strip both in the manager, not the router, so every caller gets the same treatment.
 
 ### Why uploading takes two calls
 
@@ -569,6 +569,14 @@ Put every write to `projects.status` inside one manager function that the job li
 ## Parked for later
 
 Considered, deliberately not built. Kept here so the reasoning isn't lost and so you don't re-litigate it from scratch.
+
+**Public URLs for template images**
+
+Template preview, poster and hero leave the API as signed URLs that expire after an hour (decided 2026-11-24), the same way a project's poster does. It cost nothing to build, because `signedBrowserUrl` already existed. The price: the URL changes on every request, so the browser and any CDN re-download the same image on every visit, and every gallery load pays for one signature per image.
+
+These files are public anyway. The better shape is a public R2 path (`templates/`) behind a CDN with permanent URLs, so they can be cached for good. Only `Manager.toResponse` in `templates/` changes: it builds a URL instead of signing one. The response fields (`previewUrl`, `posterUrl`, `heroImageUrl`) and the client stay as they are.
+
+Revisit if · before launch, or as soon as the gallery feels slow or R2 operation counts show up on the bill
 
 **Still-image preview gate**
 

@@ -38,9 +38,6 @@ export const occasionSchema = z.enum([
 ]);
 export type Occasion = z.infer<typeof occasionSchema>;
 
-/** A storage path, never a URL. Links are built at the point of use. */
-export const storageKeySchema = z.string().min(1);
-
 /**
  * Every error the server raises on purpose. The client switches on these,
  * so a code is never renamed once shipped; its human message lives on the

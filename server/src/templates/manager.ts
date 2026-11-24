@@ -1,4 +1,5 @@
 import type { Resolution } from "@creator/shared";
+import { getStorage } from "../storage/index.js";
 import { toIdString } from "../utils/ids.js";
 import type { PaginationQuery } from "../utils/validators.js";
 import { getProvider } from "../video/index.js";
@@ -14,6 +15,9 @@ const CREDIT_TENTH_CENTS = 500;
  * the user pays to redo.
  */
 const MARKUP = 3;
+
+/** Preview, poster and hero URLs: long enough for one visit to the gallery. */
+const BROWSER_URL_TTL_SECONDS = 60 * 60;
 
 export class Manager {
   /**
@@ -32,7 +36,7 @@ export class Manager {
 
   static async listLive(page: PaginationQuery): Promise<TemplateResponse[]> {
     const templates = await Repo.listLive(page);
-    return templates.map(Manager.toResponse);
+    return Promise.all(templates.map(Manager.toResponse));
   }
 
   static async findFeatured(): Promise<TemplateResponse> {
@@ -46,18 +50,28 @@ export class Manager {
   /**
    * `pipeline` and `sourceVideoKey` never leave the server: the prompts are
    * the product and the footage is the template. Stripped here, not in the
-   * router, so every caller gets the same treatment.
+   * router, so every caller gets the same treatment. The other keys go out
+   * as signed URLs (see "Public URLs for template images" under Parked in
+   * docs/architecture.md).
    */
-  static toResponse(template: TemplateDoc): TemplateResponse {
+  static async toResponse(template: TemplateDoc): Promise<TemplateResponse> {
+    const storage = getStorage();
+    const [previewUrl, posterUrl, heroImageUrl] = await Promise.all([
+      storage.signedBrowserUrl(template.previewKey, BROWSER_URL_TTL_SECONDS),
+      storage.signedBrowserUrl(template.posterKey, BROWSER_URL_TTL_SECONDS),
+      template.heroImageKey
+        ? storage.signedBrowserUrl(template.heroImageKey, BROWSER_URL_TTL_SECONDS)
+        : null,
+    ]);
     return {
       _id: toIdString(template._id),
       slug: template.slug,
       title: template.title,
       version: template.version,
       occasions: [...template.occasions],
-      previewKey: template.previewKey,
-      posterKey: template.posterKey,
-      heroImageKey: template.heroImageKey ?? null,
+      previewUrl,
+      posterUrl,
+      heroImageUrl,
       status: template.status,
       costCredits: template.costCredits,
       durationSeconds: template.durationSeconds,

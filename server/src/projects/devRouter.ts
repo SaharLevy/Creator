@@ -10,7 +10,8 @@ import { validation } from "./validation.js";
 /**
  * Dev only, and mounted only when `ENABLE_DEV_DOWNLOAD=true`: in production
  * this route does not exist. It stands in for R2's side of a presigned GET
- * (downloads, posters, the share page's video), so it calls `DiskStorage`
+ * (downloads, posters, the share page's video, and the gallery's template
+ * previews, posters and hero images), so it calls `DiskStorage`
  * directly. The token in the URL authorizes it, as a presigned signature
  * does, so no session cookie is needed. `dotfiles: "allow"` because the
  * default root is `.storage`, which `sendFile` otherwise refuses; the path

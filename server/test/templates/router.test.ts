@@ -1,3 +1,4 @@
+import { tmpdir } from "node:os";
 import {
   aspectRatioSchema,
   fieldInputTypeSchema,
@@ -13,13 +14,20 @@ import {
 import request from "supertest";
 import { createApp } from "../../src/app.js";
 import { pipelineStepTypeSchema } from "../../src/renderSteps/model.js";
+import { DiskStorage } from "../../src/storage/disk.js";
+import { setStorage } from "../../src/storage/index.js";
 import { Template } from "../../src/templates/model.js";
 import type { NewTemplate } from "../../src/templates/types.js";
 import { useMongo } from "../setup/mongo.js";
 
+process.env.SESSION_SECRET = "test-secret-at-least-thirty-two-bytes";
+
 useMongo();
 
 const app = createApp();
+
+beforeAll(() => setStorage(new DiskStorage(tmpdir(), null, "http://localhost/files")));
+afterAll(() => setStorage(null));
 
 function templateFields(slug: string, status: TemplateStatus): NewTemplate {
   return {
@@ -91,8 +99,11 @@ describe("GET /api/templates", () => {
       status: "live",
       costCredits: 10,
       durationSeconds: 15,
-      previewKey: "templates/santa/preview.mp4",
+      previewUrl: expect.stringMatching(/^http:\/\/localhost\/files\//),
+      posterUrl: expect.stringMatching(/^http:\/\/localhost\/files\//),
+      heroImageUrl: null,
     });
+    expect(Object.keys(santa ?? {}).filter((k) => k.endsWith("Key"))).toEqual([]);
     expect(santa?.fieldSchema).toEqual([
       {
         key: "name",
@@ -152,15 +163,14 @@ function makeFeatured(slug: string, status: TemplateStatus = templateStatusSchem
 }
 
 describe("GET /api/templates/featured", () => {
-  it("returns the live featured template with its poster and hero keys", async () => {
+  it("returns the live featured template with a signed hero URL", async () => {
     await makeTemplate("other");
     await makeFeatured("santa");
     const res = await request(app).get("/api/templates/featured");
     expect(res.status).toBe(200);
     expect(templateSchema.parse(res.body)).toMatchObject({
       slug: "santa",
-      posterKey: "templates/santa/poster.jpg",
-      heroImageKey: "templates/santa/hero.jpg",
+      heroImageUrl: expect.stringMatching(/^http:\/\/localhost\/files\//),
     });
   });
 
