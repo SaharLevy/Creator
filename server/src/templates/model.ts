@@ -81,12 +81,9 @@ const templateSchema = new Schema(
     posterKey: { type: String, required: true },
     heroImageKey: {
       type: String,
-      required: [
-        function (this: { featured: boolean }) {
-          return this.featured;
-        },
-        "a featured template needs a heroImageKey",
-      ],
+      required: function (this: { featured: boolean }) {
+        return this.featured;
+      },
     },
     featured: { type: Boolean, required: true, default: false },
     status: {
@@ -99,7 +96,7 @@ const templateSchema = new Schema(
       type: Number,
       required: true,
       min: 1,
-      validate: { validator: Number.isInteger, message: "{PATH} must be a whole number" },
+      validate: Number.isInteger,
     },
     durationSeconds: { type: Number, required: true },
     resolution: { type: String, enum: resolutionSchema.options, required: true },

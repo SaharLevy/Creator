@@ -128,6 +128,11 @@ Rules marked **[lint]** are enforced by a Biome plugin in `biome/`, so
 - **What's specific to one occurrence goes in `details`**, never in the
   message: `new BadRequestError(errorCodeSchema.enum.field_required, [`${field.key}: required`])`.
 - A new code is a new enum value plus its message. Never rename a shipped code.
+- **No hand-written messages on Mongoose validators [lint].** No `message:`
+  and no `required: [check, "text"]` in a `model.ts`. A model's validation
+  error never reaches a user (`errorHandler` makes it a 500), and Mongoose's
+  default already names the path. Tests assert on `errors.<path>.kind`,
+  not on the text.
 
 ## 7. Style
 

@@ -182,7 +182,9 @@ describe("GET /api/templates/featured", () => {
       ...templateFields("santa", templateStatusSchema.enum.live),
       featured: true,
     });
-    await expect(doc.save()).rejects.toThrow("a featured template needs a heroImageKey");
+    await expect(doc.save()).rejects.toMatchObject({
+      errors: { heroImageKey: { kind: "required" } },
+    });
   });
 });
 

@@ -1,0 +1,9 @@
+engine biome(1.0)
+language js(typescript)
+
+or {
+  `message: $msg`,
+  `required: [$check, $msg]`
+} as $member where {
+  register_diagnostic(span=$member, message="No hand-written validator messages in a model: Mongoose's default names the path, and the user never sees it. (REVIEW.md: Errors)")
+}
