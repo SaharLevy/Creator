@@ -1,10 +1,5 @@
 import { z } from "zod";
-import {
-  isoDateString,
-  objectIdString,
-  occasionSchema,
-  storageKeySchema,
-} from "../common/schemas.js";
+import { isoDateString, objectIdString, occasionSchema } from "../common/schemas.js";
 
 export const templateStatusSchema = z.enum(["draft", "live", "retired"]);
 export type TemplateStatus = z.infer<typeof templateStatusSchema>;
@@ -50,9 +45,12 @@ export type TemplateField = z.infer<typeof templateFieldSchema>;
  *
  * `pipeline` and `sourceVideoKey` are absent by design: the prompts are the
  * product and the source footage *is* the template. The client needs
- * `fieldSchema` to build its form and `previewKey` to play the watermarked
+ * `fieldSchema` to build its form and `previewUrl` to play the watermarked
  * sample, and never needs to know how the video is made. The manager strips
  * them, so every caller gets the same treatment.
+ *
+ * The three URLs are signed and expire after an hour, like a project's
+ * `posterUrl`; storage keys never leave the server.
  */
 export const templateSchema = z.object({
   _id: objectIdString,
@@ -60,9 +58,9 @@ export const templateSchema = z.object({
   title: z.string().min(1),
   version: z.number().int().positive(),
   occasions: z.array(occasionSchema).min(1),
-  previewKey: storageKeySchema,
-  posterKey: storageKeySchema,
-  heroImageKey: storageKeySchema.nullable(),
+  previewUrl: z.url(),
+  posterUrl: z.url(),
+  heroImageUrl: z.url().nullable(),
   status: templateStatusSchema,
   costCredits: z.number().int().positive(),
   durationSeconds: z.number().int().min(4).max(30),
