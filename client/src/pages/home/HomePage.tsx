@@ -1,31 +1,61 @@
-import { Alert, Box, Button, Stack, Typography } from "@mui/material";
+import { type Occasion, occasionSchema, type Template } from "@creator/shared";
+import { Alert, CircularProgress, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { useLogout, useMe } from "../../api/users";
+import { useFeaturedTemplate, useLiveTemplates } from "../../api/templates";
+import { AppHeader } from "../../common/AppHeader/AppHeader";
 import { errorKey } from "../../common/errorKey";
-import { Page } from "./HomePage.style";
+import { HeroBanner } from "./components/HeroBanner/HeroBanner";
+import { OccasionRow } from "./components/OccasionRow/OccasionRow";
+import { Main, Notice } from "./HomePage.style";
 
-/** Placeholder until the gallery lands: proves the session round-trip and gives logout a home. */
+/**
+ * The gallery: the hand-picked hero, then one row per occasion. If the
+ * hero fails to load, the page shows the rows without it. The rows are
+ * what the page is for.
+ */
 export function HomePage() {
   const { t } = useTranslation();
-  const { data: user } = useMe();
-  const logout = useLogout();
+  const featured = useFeaturedTemplate();
+  const templates = useLiveTemplates();
 
   return (
-    <Page>
-      <Stack spacing={2}>
-        <Typography variant="h3" component="h1">
-          {t("home.title")}
-        </Typography>
-        <Typography color="text.secondary">
-          {t("home.summary", { email: user?.email, count: user?.creditBalance ?? 0 })}
-        </Typography>
-        {logout.error && <Alert severity="error">{t(errorKey(logout.error))}</Alert>}
-        <Box>
-          <Button variant="outlined" onClick={() => logout.mutate()} disabled={logout.isPending}>
-            {t("home.logout")}
-          </Button>
-        </Box>
-      </Stack>
-    </Page>
+    <>
+      <AppHeader />
+      <Main>
+        {featured.data && <HeroBanner template={featured.data} />}
+        {templates.isPending && (
+          <Notice>
+            <CircularProgress />
+          </Notice>
+        )}
+        {templates.error && (
+          <Notice>
+            <Alert severity="error">{t(errorKey(templates.error))}</Alert>
+          </Notice>
+        )}
+        {templates.data?.length === 0 && (
+          <Notice>
+            <Typography color="text.secondary">{t("home.empty")}</Typography>
+          </Notice>
+        )}
+        {templates.data &&
+          byOccasion(templates.data).map(([occasion, list]) => (
+            <OccasionRow key={occasion} title={t(`occasions.${occasion}`)} templates={list} />
+          ))}
+      </Main>
+    </>
   );
+}
+
+/**
+ * One row per occasion, in the enum's order, skipping empty ones. A
+ * template made for two occasions appears in both rows.
+ */
+function byOccasion(templates: Template[]): Array<[Occasion, Template[]]> {
+  return occasionSchema.options
+    .map((occasion): [Occasion, Template[]] => [
+      occasion,
+      templates.filter((template) => template.occasions.includes(occasion)),
+    ])
+    .filter(([, list]) => list.length > 0);
 }

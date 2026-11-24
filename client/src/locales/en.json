@@ -18,11 +18,40 @@
     "footerPrompt": "Already have an account?",
     "footerLink": "Log in"
   },
-  "home": {
-    "title": "Creator",
-    "summary_one": "Signed in as {{email}} · {{count}} credit",
-    "summary_other": "Signed in as {{email}} · {{count}} credits",
+  "header": {
+    "nav": "Main",
+    "browse": "Browse",
+    "credits_one": "{{count}} credit",
+    "credits_other": "{{count}} credits"
+  },
+  "accountMenu": {
+    "open": "Account menu",
+    "creditsLeft_one": "{{count}} credit left",
+    "creditsLeft_other": "{{count}} credits left",
     "logout": "Log out"
+  },
+  "home": {
+    "empty": "No templates yet. Check back soon.",
+    "previous": "Previous {{row}} templates",
+    "next": "More {{row}} templates"
+  },
+  "hero": {
+    "eyebrow": "Featured · {{occasion}}"
+  },
+  "template": {
+    "seconds": "{{count}} s",
+    "credits_one": "{{count}} credit",
+    "credits_other": "{{count}} credits",
+    "meta_one": "{{seconds}} s · 1 character · {{count}} credit",
+    "meta_other": "{{seconds}} s · 1 character · {{count}} credits"
+  },
+  "occasions": {
+    "christmas": "Christmas",
+    "birthday": "Birthdays",
+    "wedding": "Weddings",
+    "engagement": "Engagements",
+    "anniversary": "Anniversaries",
+    "fun": "Just for fun"
   },
   "errors": {
     "internal": "Something went wrong. Try again in a moment.",
