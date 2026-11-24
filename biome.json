@@ -38,6 +38,10 @@
       "includes": ["**/server/src/**", "**/client/src/**"]
     },
     {
+      "path": "./biome/no-model-message.grit",
+      "includes": ["**/server/src/**/model.ts"]
+    },
+    {
       "path": "./biome/no-enum-alias.grit",
       "includes": ["**/server/src/**"]
     },

@@ -41,10 +41,7 @@ const renderJobSchema = new Schema(
  * which passes it. A job sent with nothing in a list it needs is a paid call
  * that can only fail, so the list must also be non-empty.
  */
-const notEmpty = {
-  validator: (list: unknown[]) => list.length > 0,
-  message: "{PATH} must not be empty",
-};
+const notEmpty = (list: unknown[]) => list.length > 0;
 
 /**
  * A character's sheet. `newGeneration` is the sheet version this job

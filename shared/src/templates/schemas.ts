@@ -61,6 +61,8 @@ export const templateSchema = z.object({
   version: z.number().int().positive(),
   occasions: z.array(occasionSchema).min(1),
   previewKey: storageKeySchema,
+  posterKey: storageKeySchema,
+  heroImageKey: storageKeySchema.nullable(),
   status: templateStatusSchema,
   costCredits: z.number().int().positive(),
   durationSeconds: z.number().int().min(4).max(30),

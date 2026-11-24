@@ -35,6 +35,10 @@ export class Manager {
     return templates.map(Manager.toResponse);
   }
 
+  static async findFeatured(): Promise<TemplateResponse> {
+    return Manager.toResponse(await Repo.findFeatured());
+  }
+
   static async findLiveBySlug(slug: string): Promise<TemplateResponse> {
     return Manager.toResponse(await Repo.findLiveBySlug(slug));
   }
@@ -52,6 +56,8 @@ export class Manager {
       version: template.version,
       occasions: [...template.occasions],
       previewKey: template.previewKey,
+      posterKey: template.posterKey,
+      heroImageKey: template.heroImageKey ?? null,
       status: template.status,
       costCredits: template.costCredits,
       durationSeconds: template.durationSeconds,

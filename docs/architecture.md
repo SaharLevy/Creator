@@ -69,6 +69,9 @@ Your actual product. Everything else is machinery for running these.
 | occasions[] | `['christmas']`, `['fun']` | An array with an enum, because one template often suits several occasions — and `fun` is for the ones that are just a scene worth being in. The enum stops `"Wedding"`, `"weddings"` and `"wedding "` from creeping in and quietly breaking your gallery filter. Multikey index — Mongo matches inside arrays natively. |
 | sourceVideoKey _[trap]_ | Storage key of your footage | The video every render edits. This is the file that *is* the template. Keep it private — never serve it directly. |
 | previewKey | Storage key of the gallery clip | The same footage, watermarked. What visitors watch. Watermark it once at authoring time, or an unwatermarked gallery is just a free download of your product. |
+| posterKey | Storage key of a 9:16 still | The card in every gallery row, and the hero's picture on a phone. One per template, authored in studio. |
+| heroImageKey | Storage key of a 16:9 still, or absent | The wide key art behind the home hero. Only a featured template needs one; the subject stays in the middle third so the title fits beside it. Required when `featured` is true. |
+| featured _[index]_ | Boolean, `false` | Picks the home hero by hand, because the most appealing template belongs there, not the newest. A partial unique index allows only one `true`: to swap, unset the old one first. A featured template that isn't `live`, or has no `heroImageKey` (a flag flipped by hand skips the model's check), means no hero. Not in the API response: `GET /templates/featured` is its own route. |
 | status | `draft \| live \| retired` | Lets you build and test a template in production without it showing in the gallery. `retired` instead of deleting, because old projects still point at it. |
 | costCredits _[money]_ | Price to the user | Resolved once at authoring time from the vendor's published rate (`VideoProvider.editUsdPerSecond`) × 3 ÷ $0.50 a credit, rounded up (decided 2026-11-23). Stored on the template, never recomputed at render time. Per-template because cost scales with output duration and resolution — a 30-second edit costs three times a 10-second one. Author with the real adapter installed: under `VIDEO_PROVIDER=fake` the price comes from the fake's rate. |
 | durationSeconds | Integer, 4–30 | The authored length of `sourceVideoKey`, in whole seconds. Recorded because Wan takes an integer and your overlay timings are written against it. |
@@ -481,7 +484,7 @@ Vendors retry when they don't get a fast 200 — including when your handler suc
 
 ```
 /api/auth        register · login · logout · me · verify-email
-/api/templates   GET / · GET /:slug                        public
+/api/templates   GET / · GET /featured · GET /:slug        public
 /api/assets      POST /upload-url · POST /:id/confirm · DELETE /:id
                  PUT /upload/:token    ← dev only, ENABLE_DEV_UPLOAD
 /api/characters  GET / · POST / · PATCH /:id · DELETE /:id

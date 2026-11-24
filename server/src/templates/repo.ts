@@ -19,6 +19,21 @@ export class Repo {
       .exec();
   }
 
+  /**
+   * The home hero. A featured template that isn't live, or has no hero
+   * image, is treated as no hero: the model only checks `heroImageKey` on
+   * save, and the flag is usually flipped by hand in Compass.
+   */
+  static findFeatured(): Promise<TemplateDoc> {
+    return Template.findOne({
+      featured: true,
+      status: templateStatusSchema.enum.live,
+      heroImageKey: { $type: "string" },
+    })
+      .orFail(() => new NotFoundError(errorCodeSchema.enum.template_not_found))
+      .exec();
+  }
+
   static listLive({ page, limit }: PaginationQuery): Promise<TemplateDoc[]> {
     return Template.find({ status: templateStatusSchema.enum.live })
       .sort({ createdAt: -1, _id: -1 })

@@ -14,6 +14,14 @@ templatesRouter.get(
   })
 );
 
+/** Mounted before `/:slug`: a template slugged `featured` would be unreachable, so don't author one. */
+templatesRouter.get(
+  "/featured",
+  validate(validation.findFeatured, async (_req, res) => {
+    res.status(StatusCodes.OK).json(await Manager.findFeatured());
+  })
+);
+
 templatesRouter.get(
   "/:slug",
   validate(validation.findLiveBySlug, async (req, res) => {
