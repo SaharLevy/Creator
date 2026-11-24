@@ -31,6 +31,7 @@ function authored(slug: string, durationSeconds: number): AuthoredTemplate {
     occasions: [occasionSchema.enum.fun],
     sourceVideoKey: `templates/${slug}/source.mp4`,
     previewKey: `templates/${slug}/preview.mp4`,
+    posterKey: `templates/${slug}/poster.jpg`,
     status: templateStatusSchema.enum.draft,
     durationSeconds,
     resolution: resolutionSchema.enum["720p"],

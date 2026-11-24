@@ -29,6 +29,7 @@ function templateFields(slug: string, status: TemplateStatus): NewTemplate {
     occasions: [occasionSchema.enum.christmas],
     sourceVideoKey: `templates/${slug}/source.mp4`,
     previewKey: `templates/${slug}/preview.mp4`,
+    posterKey: `templates/${slug}/poster.jpg`,
     status,
     costCredits: 10,
     durationSeconds: 15,
@@ -142,6 +143,46 @@ describe("GET /api/templates", () => {
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("validation_failed");
     expect(res.body.details).toEqual([expect.stringMatching(new RegExp(`^${field}: `))]);
+  });
+});
+
+function makeFeatured(slug: string, status: TemplateStatus = templateStatusSchema.enum.live) {
+  const heroImageKey = `templates/${slug}/hero.jpg`;
+  return Template.create({ ...templateFields(slug, status), featured: true, heroImageKey });
+}
+
+describe("GET /api/templates/featured", () => {
+  it("returns the live featured template with its poster and hero keys", async () => {
+    await makeTemplate("other");
+    await makeFeatured("santa");
+    const res = await request(app).get("/api/templates/featured");
+    expect(res.status).toBe(200);
+    expect(templateSchema.parse(res.body)).toMatchObject({
+      slug: "santa",
+      posterKey: "templates/santa/poster.jpg",
+      heroImageKey: "templates/santa/hero.jpg",
+    });
+  });
+
+  it("answers 404 template_not_found when the featured template is a draft", async () => {
+    await makeFeatured("santa", templateStatusSchema.enum.draft);
+    const res = await request(app).get("/api/templates/featured");
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe("template_not_found");
+  });
+
+  it("rejects a second featured template", async () => {
+    await Template.syncIndexes();
+    await makeFeatured("santa");
+    await expect(makeFeatured("elf")).rejects.toMatchObject({ code: 11000 });
+  });
+
+  it("rejects a featured template without a heroImageKey", async () => {
+    const doc = new Template({
+      ...templateFields("santa", templateStatusSchema.enum.live),
+      featured: true,
+    });
+    await expect(doc.save()).rejects.toThrow("a featured template needs a heroImageKey");
   });
 });
 

@@ -63,6 +63,13 @@ const pipelineStepSchema = new Schema(
   { _id: false }
 );
 
+/**
+ * `posterKey` is the 9:16 card every template shows. `heroImageKey` is the
+ * 16:9 key art for the home hero, so only a featured template needs one;
+ * on a phone the hero falls back to the poster. At most one template is
+ * `featured` (the partial unique index below), which is how the hero is
+ * picked by hand.
+ */
 const templateSchema = new Schema(
   {
     slug: { type: String, required: true, unique: true },
@@ -71,6 +78,17 @@ const templateSchema = new Schema(
     occasions: { type: [String], enum: occasionSchema.options, required: true, index: true },
     sourceVideoKey: { type: String, required: true },
     previewKey: { type: String, required: true },
+    posterKey: { type: String, required: true },
+    heroImageKey: {
+      type: String,
+      required: [
+        function (this: { featured: boolean }) {
+          return this.featured;
+        },
+        "a featured template needs a heroImageKey",
+      ],
+    },
+    featured: { type: Boolean, required: true, default: false },
     status: {
       type: String,
       enum: templateStatusSchema.options,
@@ -92,6 +110,10 @@ const templateSchema = new Schema(
     pipeline: { type: [pipelineStepSchema], required: true },
   },
   { timestamps: true }
+);
+templateSchema.index(
+  { featured: 1 },
+  { unique: true, partialFilterExpression: { featured: true } }
 );
 
 export const Template = model("Template", templateSchema);

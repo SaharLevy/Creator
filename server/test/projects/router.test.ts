@@ -111,6 +111,7 @@ function makeTemplate(status: TemplateStatus = templateStatusSchema.enum.live) {
     occasions: [occasionSchema.enum.christmas],
     sourceVideoKey: "templates/santa/source.mp4",
     previewKey: "templates/santa/preview.mp4",
+    posterKey: "templates/santa/poster.jpg",
     status,
     costCredits: 10,
     durationSeconds: 3,
