@@ -1,13 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { characterConsent } from "@creator/shared";
+import { characterConsent, characterStatusSchema } from "@creator/shared";
 import { Types } from "mongoose";
 import { Repo as AssetRepo } from "../../src/assets/repo.js";
 import { Manager } from "../../src/characters/manager.js";
 import { Character } from "../../src/characters/model.js";
 import { Repo } from "../../src/characters/repo.js";
 import { type FinalizeJob, type RendersJob, setQueuesForTest } from "../../src/config/queues.js";
+import { LedgerEntry } from "../../src/creditLedger/model.js";
 import { sheetStorageKeys } from "../../src/media/sheetSplit.js";
 import { RenderJob } from "../../src/renderJobs/model.js";
 import { Repo as JobRepo } from "../../src/renderJobs/repo.js";
@@ -63,12 +64,12 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function makePhotos(owner: Types.ObjectId, count = 3): Promise<Types.ObjectId[]> {
+async function makePhotos(owner: Types.ObjectId, count = 3, name = "p"): Promise<Types.ObjectId[]> {
   const ids: Types.ObjectId[] = [];
   for (let i = 0; i < count; i += 1) {
     const asset = await AssetRepo.create({
       userId: owner,
-      storageKey: `uploads/${owner}/p${i}.jpg`,
+      storageKey: `uploads/${owner}/${name}${i}.jpg`,
     });
     await AssetRepo.setModeration(asset._id, "ok");
     ids.push(asset._id);
@@ -202,6 +203,75 @@ describe("regenerateSheet", () => {
     });
     expect(await RenderJob.countDocuments({ characterId: character._id })).toBe(1);
     expect((await User.findById(userId).orFail().exec()).creditBalance).toBe(999);
+  });
+
+  it("keeps only the winner's new photos when two regenerates with new photos race", async () => {
+    const character = await makeCharacter();
+    await Repo.setStatus(character._id, characterStatusSchema.enum.rejected);
+    const photoSets = [await makePhotos(userId, 3, "a"), await makePhotos(userId, 3, "b")];
+    const results = await Promise.allSettled(
+      photoSets.map((assetIds) =>
+        Manager.regenerateSheet(character._id, userId, {
+          assetIds,
+          consentVersion: characterConsent.version,
+        })
+      )
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const winner = photoSets.find((_, i) => results[i]?.status === "fulfilled");
+    const stored = await Repo.findById(character._id, userId);
+    expect(stored.assetIds.map(String).sort()).toEqual(winner?.map(String).sort());
+  });
+
+  it("swaps a rejected character's photos for the usable new ones, with fresh consent", async () => {
+    const character = await makeCharacter();
+    await Character.updateOne(
+      { _id: character._id },
+      { status: characterStatusSchema.enum.rejected, "consent.acceptedAt": new Date(0) }
+    );
+    const fresh = await makePhotos(userId, 3, "new");
+    const unmoderated = await AssetRepo.create({ userId, storageKey: "uploads/unmoderated.jpg" });
+    const { job } = await Manager.regenerateSheet(character._id, userId, {
+      assetIds: [...fresh, unmoderated._id],
+      consentVersion: characterConsent.version,
+    });
+    const stored = await Repo.findById(character._id, userId);
+    expect(stored.assetIds.map(String).sort()).toEqual(fresh.map(String).sort());
+    expect(stored.consent.acceptedAt.getTime()).toBeGreaterThan(0);
+    expect([...job.photoKeys].sort()).toEqual(
+      [0, 1, 2].map((i) => `uploads/${userId}/new${i}.jpg`)
+    );
+  });
+
+  it("refuses new photos under an outdated consent before charging anything", async () => {
+    const character = await makeReadyCharacter();
+    const assetIds = await makePhotos(userId, 3, "new");
+    await expect(
+      Manager.regenerateSheet(character._id, userId, { assetIds, consentVersion: "v0" })
+    ).rejects.toMatchObject({ code: "consent_outdated" });
+    expect((await User.findById(userId).orFail().exec()).creditBalance).toBe(1000);
+    expect(await LedgerEntry.countDocuments()).toBe(0);
+  });
+
+  it("loses the claim when the photos changed after they were read", async () => {
+    const character = await makeCharacter();
+    await Repo.setStatus(character._id, characterStatusSchema.enum.failed);
+    const stale = [new Types.ObjectId(), ...character.assetIds.slice(1)];
+    expect(await Repo.claimForSheet(character._id, userId, stale)).toBeNull();
+    expect(await Repo.claimForSheet(character._id, userId, character.assetIds)).not.toBeNull();
+  });
+
+  it("refuses new photos for a character that already has a sheet, charging nothing", async () => {
+    const character = await makeReadyCharacter();
+    const assetIds = await makePhotos(userId, 3, "new");
+    await expect(
+      Manager.regenerateSheet(character._id, userId, {
+        assetIds,
+        consentVersion: characterConsent.version,
+      })
+    ).rejects.toMatchObject({ code: "character_has_sheet" });
+    expect(await LedgerEntry.countDocuments()).toBe(0);
+    expect((await Repo.findById(character._id, userId)).assetIds).toEqual(character.assetIds);
   });
 });
 

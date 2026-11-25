@@ -64,6 +64,7 @@ export const errorCodeSchema = z.enum([
   "consent_outdated",
   "not_enough_photos",
   "sheet_in_progress",
+  "character_has_sheet",
   "field_required",
   "field_too_long",
   "character_not_ready",

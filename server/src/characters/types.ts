@@ -15,3 +15,9 @@ export interface CreateCharacterInput {
   assetIds: Types.ObjectId[];
   consentVersion: string;
 }
+
+/** Other photos for a regenerate, with consent given again. */
+export type NewPhotosInput = Pick<CreateCharacterInput, "assetIds" | "consentVersion">;
+
+/** What a regenerate with new photos writes along with the claim: never photos without consent. */
+export type SheetClaimUpdate = Pick<CharacterData, "assetIds" | "consent">;

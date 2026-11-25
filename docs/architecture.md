@@ -460,6 +460,8 @@ The prompts are your product, and the source footage *is* the template — the t
 
 List, create, rename, soft-delete. Reachable from the profile and from inside the create-video flow, because people won't set up characters before they know what they're for. Delete is soft — projects reference characters, and a hard delete orphans them.
 
+Each character goes out with `faceUrl`, the face panel of its current sheet as a signed URL, `null` before the first sheet lands. It is the picture on the character's card (decided 2026-11-26); the other panels stay server-side. Regenerate takes an optional `newPhotos: { assetIds, consentVersion }`: the way out of `rejected` is other photos, and other photos may be another person, so consent is taken again and replaces the stored record. Only for a character that has never had a sheet (409 `character_has_sheet` otherwise): a character must never show one person's sheet under another person's consent, so one with a sheet is deleted and made again (decided 2026-11-26).
+
 ### Why `PATCH /projects/:id/overlay` returns 409 on a diegetic change _[money]_
 
 This is the free path. If the request tries to change a field marked `diegetic` on a project that already has a video, the server refuses with `diegetic_change` and the client calls `/render` instead. Enforce it server-side, never in React: the free-versus-paid boundary is a business rule, and a business rule living only in the frontend is one anyone can bypass with curl.

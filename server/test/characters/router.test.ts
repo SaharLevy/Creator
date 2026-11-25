@@ -38,6 +38,8 @@ process.env.PUBLIC_BASE_URL = "http://api.test";
 
 useMongo();
 
+const FILE_URL_BASE = "http://api.test/api/projects/files/";
+
 const app = createApp();
 const rendersQ: RendersJob[] = [];
 const finalizeQ: FinalizeJob[] = [];
@@ -49,7 +51,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   rmSync(join(dir, "storage"), { recursive: true, force: true });
-  setStorage(new DiskStorage(join(dir, "storage")));
+  setStorage(new DiskStorage(join(dir, "storage"), null, FILE_URL_BASE));
   setProvider(new FakeProvider());
   rendersQ.length = 0;
   finalizeQ.length = 0;
@@ -215,6 +217,9 @@ describe("GET /api/characters", () => {
         { createdAt: new Date(base + i * 1000) },
         { timestamps: false }
       );
+      if (i === 0) {
+        await Repo.setSheet(character._id, sheetStorageKeys(character._id.toString(), 1).panels, 1);
+      }
     }
     const gone = await makeCharacter(user._id, "deleted");
     await Repo.deleteCharacter(gone._id, user._id);
@@ -226,6 +231,8 @@ describe("GET /api/characters", () => {
     expect(characterListSchema.parse(first.body).map((c) => c.label)).toEqual(["three", "two"]);
     expect(characterListSchema.parse(second.body).map((c) => c.label)).toEqual(["one"]);
     expect(first.body[0]).not.toHaveProperty("sheetKeys");
+    expect(first.body[0].faceUrl).toBeNull();
+    expect(second.body[0].faceUrl.startsWith(FILE_URL_BASE)).toBe(true);
   });
 
   it("answers 400 validation_failed with a limit details line over the page cap", async () => {
