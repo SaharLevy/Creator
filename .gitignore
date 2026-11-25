@@ -12,5 +12,9 @@ server/scripts/fixtures/*
 !server/scripts/fixtures/README.md
 .storage/
 
+# Playwright's run output: reports, traces, failure screenshots.
+test-results/
+playwright-report/
+
 # Local dev seed: dummy data for Compass, not part of the app.
 server/scripts/seed-dev.ts

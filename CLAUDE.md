@@ -114,6 +114,10 @@ lives in the dev adapter it imitates (`DiskStorage`), not in the manager.
 - **Jest** in ESM mode with swc. Tests live in `server/test/`, mirroring `src/` (`test/<model>/manager.test.ts`).
   `npm test -w server`. Import `jest` from `@jest/globals` for spies.
   `test/setup/mongo.ts` gives an in-memory MongoDB per test file.
+- **Playwright** drives the running app in a browser: specs in `e2e/`,
+  `npm run e2e` against `docker compose up`. First run on a machine needs
+  `npx playwright install chromium`. Used to check client work by eye
+  (screenshots) and for a few end-to-end smoke tests.
 - **Biome plugins** in `biome/*.grit` enforce the mechanical rules from
   `REVIEW.md` (GritQL, built into Biome — no dependency). A plugin's
   `includes` globs need the `**/` prefix or they silently match nothing.
