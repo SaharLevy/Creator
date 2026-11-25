@@ -38,6 +38,8 @@ process.env.PUBLIC_BASE_URL = "http://api.test";
 
 useMongo();
 
+const FILE_URL_BASE = "http://api.test/api/projects/files/";
+
 const app = createApp();
 const rendersQ: RendersJob[] = [];
 const finalizeQ: FinalizeJob[] = [];
@@ -49,7 +51,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   rmSync(join(dir, "storage"), { recursive: true, force: true });
-  setStorage(new DiskStorage(join(dir, "storage")));
+  setStorage(new DiskStorage(join(dir, "storage"), null, FILE_URL_BASE));
   setProvider(new FakeProvider());
   rendersQ.length = 0;
   finalizeQ.length = 0;
@@ -226,6 +228,16 @@ describe("GET /api/characters", () => {
     expect(characterListSchema.parse(first.body).map((c) => c.label)).toEqual(["three", "two"]);
     expect(characterListSchema.parse(second.body).map((c) => c.label)).toEqual(["one"]);
     expect(first.body[0]).not.toHaveProperty("sheetKeys");
+  });
+
+  it("sends a ready character's face as a signed URL, and null before its first sheet", async () => {
+    const { user, cookie } = await signedIn();
+    await makeReadyCharacter(user._id);
+    await makeCharacter(user._id, "Pending");
+    const res = await list(cookie);
+    const faces = new Map(characterListSchema.parse(res.body).map((c) => [c.label, c.faceUrl]));
+    expect(faces.get("Me")?.startsWith(FILE_URL_BASE)).toBe(true);
+    expect(faces.get("Pending")).toBeNull();
   });
 
   it("answers 400 validation_failed with a limit details line over the page cap", async () => {

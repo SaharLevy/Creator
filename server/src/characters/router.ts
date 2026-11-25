@@ -18,7 +18,7 @@ charactersRouter.get(
   "/",
   validate(validation.listByUser, async (req, res) => {
     const characters = await Manager.listByUser(userIdOf(req), req.query);
-    res.status(StatusCodes.OK).json(characters.map(Manager.toResponse));
+    res.status(StatusCodes.OK).json(await Promise.all(characters.map(Manager.toResponse)));
   })
 );
 
@@ -26,7 +26,7 @@ charactersRouter.post(
   "/",
   validate(validation.create, async (req, res) => {
     const { character } = await Manager.create(userIdOf(req), req.body);
-    res.status(StatusCodes.ACCEPTED).json(Manager.toResponse(character));
+    res.status(StatusCodes.ACCEPTED).json(await Manager.toResponse(character));
   })
 );
 
@@ -34,16 +34,20 @@ charactersRouter.patch(
   "/:id",
   validate(validation.rename, async (req, res) => {
     const character = await Manager.rename(req.params.id, userIdOf(req), req.body.label);
-    res.status(StatusCodes.OK).json(Manager.toResponse(character));
+    res.status(StatusCodes.OK).json(await Manager.toResponse(character));
   })
 );
 
-/** A new sheet generation from the same photos. Charged like any sheet once credits exist. */
+/** A new sheet generation, from the same photos or from `newPhotos`. Charged like any sheet. */
 charactersRouter.post(
   "/:id/regenerate",
   validate(validation.regenerateSheet, async (req, res) => {
-    const { character } = await Manager.regenerateSheet(req.params.id, userIdOf(req));
-    res.status(StatusCodes.ACCEPTED).json(Manager.toResponse(character));
+    const { character } = await Manager.regenerateSheet(
+      req.params.id,
+      userIdOf(req),
+      req.body.newPhotos
+    );
+    res.status(StatusCodes.ACCEPTED).json(await Manager.toResponse(character));
   })
 );
 

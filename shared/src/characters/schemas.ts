@@ -40,15 +40,16 @@ export type Consent = z.infer<typeof consentSchema>;
 /**
  * A named person and their photos. `sheetKeys` is absent here on purpose —
  * the sheet is what goes to the video vendor, and the client has no use for
- * it.
+ * the storage keys.
+ *
+ * `faceUrl` is the sheet's face panel as a short-lived signed URL: the
+ * picture on the character's card (decided 2026-11-26). `null` until the
+ * first sheet lands. A character being regenerated keeps showing its current
+ * face.
  *
  * `generation` counts sheet versions: a new sheet goes under a new key and
  * bumps it, never overwriting the old files. A re-render always uses the
  * current sheet.
- *
- * Open: whether the user can see their own sheet. They pay for it, so
- * probably yes — in which case a `sheetUrl` goes here, signed and
- * short-lived, never the raw key. Undecided, so unbuilt.
  */
 export const characterSchema = z.object({
   _id: objectIdString,
@@ -57,6 +58,7 @@ export const characterSchema = z.object({
   assetIds: z.array(objectIdString),
   status: characterStatusSchema,
   generation: z.number().int().positive(),
+  faceUrl: z.url().nullable(),
   consent: consentSchema,
   deletedAt: nullableIsoDateString,
   createdAt: isoDateString,
@@ -79,6 +81,21 @@ export const createCharacterBodySchema = z.object({
   consentVersion: z.string().min(1),
 });
 export type CreateCharacterBody = z.infer<typeof createCharacterBodySchema>;
+
+/**
+ * Other photos for a character, the way out of `rejected`. They may be of
+ * another person, so they carry consent again, the same as at creation.
+ */
+export const newPhotosSchema = createCharacterBodySchema.pick({
+  assetIds: true,
+  consentVersion: true,
+});
+
+/** No `newPhotos`: a new sheet from the same photos. */
+export const regenerateSheetBodySchema = z.object({
+  newPhotos: newPhotosSchema.optional(),
+});
+export type RegenerateSheetBody = z.infer<typeof regenerateSheetBodySchema>;
 
 export const renameCharacterBodySchema = z.object({
   label: z.string().min(1).max(60),

@@ -4,7 +4,7 @@ import { NotFoundError } from "../utils/customErrors.js";
 import { uniqueIds } from "../utils/ids.js";
 import type { PaginationQuery } from "../utils/validators.js";
 import { Character } from "./model.js";
-import type { CharacterDoc, CharacterStatus, NewCharacter } from "./types.js";
+import type { CharacterDoc, CharacterStatus, NewCharacter, SheetClaimUpdate } from "./types.js";
 
 export class Repo {
   /** Scoped to the owner; "not yours" and "doesn't exist" are the same answer. */
@@ -75,13 +75,25 @@ export class Repo {
 
   /**
    * Moves the character to `pending` only if it isn't already, in one
-   * write, so two regenerate requests can't both start a sheet. `null`
-   * means one is already running.
+   * write, so two regenerate requests can't both start a sheet. New photos
+   * and their consent go in the same write, so a losing request changes
+   * nothing, and only onto a character that still has no sheet, in case
+   * one landed after the manager's check. `null` means the claim lost.
    */
-  static claimForSheet(id: Types.ObjectId, userId: Types.ObjectId): Promise<CharacterDoc | null> {
+  static claimForSheet(
+    id: Types.ObjectId,
+    userId: Types.ObjectId,
+    update?: SheetClaimUpdate
+  ): Promise<CharacterDoc | null> {
     return Character.findOneAndUpdate(
-      { _id: id, userId, deletedAt: null, status: { $ne: characterStatusSchema.enum.pending } },
-      { status: characterStatusSchema.enum.pending },
+      {
+        _id: id,
+        userId,
+        deletedAt: null,
+        status: { $ne: characterStatusSchema.enum.pending },
+        ...(update && { sheetKeys: { $size: 0 } }),
+      },
+      { ...update, status: characterStatusSchema.enum.pending },
       { returnDocument: "after" }
     ).exec();
   }

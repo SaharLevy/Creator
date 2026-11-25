@@ -24,6 +24,7 @@ export const errorMessages: Record<ErrorCode, string> = {
   consent_outdated: "The consent text has changed; please accept it again",
   not_enough_photos: "Not enough usable photos",
   sheet_in_progress: "A sheet is already being generated",
+  character_has_sheet: "This character already has a sheet; make a new character for other photos",
   field_required: "A required field is missing",
   field_too_long: "A field is too long",
   character_not_ready: "A character's sheet is not ready",

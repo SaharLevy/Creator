@@ -14,11 +14,18 @@ import { sheetStorageKeys } from "../media/sheetSplit.js";
 import { Manager as RenderJobManager } from "../renderJobs/manager.js";
 import { Repo as RenderJobRepo } from "../renderJobs/repo.js";
 import type { SheetJobDoc } from "../renderJobs/types.js";
+import { getStorage } from "../storage/index.js";
 import { BadRequestError, ConflictError } from "../utils/customErrors.js";
 import { toIdString } from "../utils/ids.js";
 import type { PaginationQuery } from "../utils/validators.js";
 import { Repo } from "./repo.js";
-import type { CharacterDoc, CharacterResponse, CreateCharacterInput } from "./types.js";
+import type {
+  CharacterData,
+  CharacterDoc,
+  CharacterResponse,
+  CreateCharacterInput,
+  NewPhotosInput,
+} from "./types.js";
 
 /** Long enough that a character created a second ago still has its job write in flight. */
 export const ORPHAN_AFTER_MS = 5 * 60 * 1000;
@@ -29,6 +36,9 @@ export const ORPHAN_AFTER_MS = 5 * 60 * 1000;
  * the first sheet is free is still open.
  */
 export const SHEET_COST_CREDITS = 1;
+
+/** The face URL on a character's card: long enough for one visit. */
+const BROWSER_URL_TTL_SECONDS = 60 * 60;
 
 /** How long a deleted character's likeness is kept before it is gone for good. */
 export const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -59,9 +69,7 @@ export class Manager {
     userId: Types.ObjectId,
     newCharacter: CreateCharacterInput
   ): Promise<{ character: CharacterDoc; job: SheetJobDoc }> {
-    if (newCharacter.consentVersion !== characterConsent.version) {
-      throw new BadRequestError(errorCodeSchema.enum.consent_outdated);
-    }
+    const consent = currentConsent(newCharacter.consentVersion);
     const assets = await AssetRepo.findManyOwned(newCharacter.assetIds, userId);
     const usable = usablePhotos(assets);
     const charge = await LedgerManager.charge(
@@ -76,11 +84,7 @@ export class Manager {
         userId,
         label: newCharacter.label,
         assetIds: usable.map((a) => a._id),
-        consent: {
-          version: characterConsent.version,
-          wording: characterConsent.wording,
-          acceptedAt: new Date(),
-        },
+        consent,
       });
     } catch (err) {
       await LedgerManager.refund(userId, charge);
@@ -100,22 +104,39 @@ export class Manager {
    * character was made. That check throws before the charge and the claim,
    * so too few usable photos never costs credits or reaches the vendor. A
    * request that loses the claim race is refunded at once.
+   *
+   * With `newPhotos`, the sheet is made from those instead, and they replace
+   * the character's photos and its consent record in the claim's write.
+   * Only for a character that has never had a sheet (decided 2026-11-26):
+   * the photos may be of another person, and a character must never show
+   * one person's sheet under another person's consent. One with a sheet is
+   * deleted and made again instead.
    */
   static async regenerateSheet(
     id: Types.ObjectId,
-    userId: Types.ObjectId
+    userId: Types.ObjectId,
+    newPhotos?: NewPhotosInput
   ): Promise<{ character: CharacterDoc; job: SheetJobDoc }> {
+    const consent = newPhotos ? currentConsent(newPhotos.consentVersion) : undefined;
     const current = await Repo.findById(id, userId);
     if (current.status === characterStatusSchema.enum.pending) {
       throw new ConflictError(errorCodeSchema.enum.sheet_in_progress);
     }
-    const usable = usablePhotos(await AssetRepo.findManyOwned(current.assetIds, userId));
+    if (newPhotos && current.sheetKeys.length > 0) {
+      throw new ConflictError(errorCodeSchema.enum.character_has_sheet);
+    }
+    const photoIds = newPhotos?.assetIds ?? current.assetIds;
+    const usable = usablePhotos(await AssetRepo.findManyOwned(photoIds, userId));
     const charge = await LedgerManager.charge(
       userId,
       SHEET_COST_CREDITS,
       ledgerReasonSchema.enum.sheet
     );
-    const character = await Repo.claimForSheet(id, userId);
+    const character = await Repo.claimForSheet(
+      id,
+      userId,
+      consent && { assetIds: usable.map((a) => a._id), consent }
+    );
     if (!character) {
       await LedgerManager.refund(userId, charge);
       throw new ConflictError(errorCodeSchema.enum.sheet_in_progress);
@@ -136,8 +157,13 @@ export class Manager {
     await Repo.deleteCharacter(id, userId);
   }
 
-  /** `sheetKeys` never leaves the server: the client has no use for the vendor's inputs. */
-  static toResponse(character: CharacterDoc): CharacterResponse {
+  /**
+   * `sheetKeys` never leaves the server: the client has no use for the
+   * vendor's inputs. Only the face panel goes out, as a signed URL, for the
+   * character's card; `sheetKeys[0]` is the face (see `sheetPanelSchema`).
+   */
+  static async toResponse(character: CharacterDoc): Promise<CharacterResponse> {
+    const faceKey = character.sheetKeys[0];
     return {
       _id: toIdString(character._id),
       userId: toIdString(character.userId),
@@ -145,6 +171,9 @@ export class Manager {
       assetIds: character.assetIds.map(toIdString),
       status: character.status,
       generation: character.generation,
+      faceUrl: faceKey
+        ? await getStorage().signedBrowserUrl(faceKey, BROWSER_URL_TTL_SECONDS)
+        : null,
       consent: {
         version: character.consent.version,
         wording: character.consent.wording,
@@ -188,6 +217,21 @@ export class Manager {
     }
     return expired.length;
   }
+}
+
+/**
+ * The consent record, always the server's own wording. A client showing an
+ * old text sends an old version and is refused.
+ */
+function currentConsent(consentVersion: string): CharacterData["consent"] {
+  if (consentVersion !== characterConsent.version) {
+    throw new BadRequestError(errorCodeSchema.enum.consent_outdated);
+  }
+  return {
+    version: characterConsent.version,
+    wording: characterConsent.wording,
+    acceptedAt: new Date(),
+  };
 }
 
 function usablePhotos(assets: AssetDoc[]): AssetDoc[] {
