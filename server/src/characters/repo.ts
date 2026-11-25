@@ -75,14 +75,18 @@ export class Repo {
 
   /**
    * Moves the character to `pending` only if it isn't already, in one
-   * write, so two regenerate requests can't both start a sheet. New photos
-   * and their consent go in the same write, so a losing request changes
-   * nothing, and only onto a character that still has no sheet, in case
-   * one landed after the manager's check. `null` means the claim lost.
+   * write, so two regenerate requests can't both start a sheet. Only while
+   * the photos are still `seenAssetIds`, the ones the caller read and is
+   * about to send: a regenerate with new photos may have replaced them in
+   * between. New photos and their consent go in the same write, so a losing
+   * request changes nothing, and only onto a character that still has no
+   * sheet, in case one landed after the manager's check. `null` means the
+   * claim lost.
    */
   static claimForSheet(
     id: Types.ObjectId,
     userId: Types.ObjectId,
+    seenAssetIds: Types.ObjectId[],
     update?: SheetClaimUpdate
   ): Promise<CharacterDoc | null> {
     return Character.findOneAndUpdate(
@@ -91,6 +95,7 @@ export class Repo {
         userId,
         deletedAt: null,
         status: { $ne: characterStatusSchema.enum.pending },
+        assetIds: seenAssetIds,
         ...(update && { sheetKeys: { $size: 0 } }),
       },
       { ...update, status: characterStatusSchema.enum.pending },

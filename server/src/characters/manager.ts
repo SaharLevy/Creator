@@ -135,6 +135,7 @@ export class Manager {
     const character = await Repo.claimForSheet(
       id,
       userId,
+      current.assetIds,
       consent && { assetIds: usable.map((a) => a._id), consent }
     );
     if (!character) {

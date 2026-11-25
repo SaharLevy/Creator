@@ -253,6 +253,14 @@ describe("regenerateSheet", () => {
     expect(await LedgerEntry.countDocuments()).toBe(0);
   });
 
+  it("loses the claim when the photos changed after they were read", async () => {
+    const character = await makeCharacter();
+    await Repo.setStatus(character._id, characterStatusSchema.enum.failed);
+    const stale = [new Types.ObjectId(), ...character.assetIds.slice(1)];
+    expect(await Repo.claimForSheet(character._id, userId, stale)).toBeNull();
+    expect(await Repo.claimForSheet(character._id, userId, character.assetIds)).not.toBeNull();
+  });
+
   it("refuses new photos for a character that already has a sheet, charging nothing", async () => {
     const character = await makeReadyCharacter();
     const assetIds = await makePhotos(userId, 3, "new");

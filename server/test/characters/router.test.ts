@@ -217,6 +217,9 @@ describe("GET /api/characters", () => {
         { createdAt: new Date(base + i * 1000) },
         { timestamps: false }
       );
+      if (i === 0) {
+        await Repo.setSheet(character._id, sheetStorageKeys(character._id.toString(), 1).panels, 1);
+      }
     }
     const gone = await makeCharacter(user._id, "deleted");
     await Repo.deleteCharacter(gone._id, user._id);
@@ -228,16 +231,8 @@ describe("GET /api/characters", () => {
     expect(characterListSchema.parse(first.body).map((c) => c.label)).toEqual(["three", "two"]);
     expect(characterListSchema.parse(second.body).map((c) => c.label)).toEqual(["one"]);
     expect(first.body[0]).not.toHaveProperty("sheetKeys");
-  });
-
-  it("sends a ready character's face as a signed URL, and null before its first sheet", async () => {
-    const { user, cookie } = await signedIn();
-    await makeReadyCharacter(user._id);
-    await makeCharacter(user._id, "Pending");
-    const res = await list(cookie);
-    const faces = new Map(characterListSchema.parse(res.body).map((c) => [c.label, c.faceUrl]));
-    expect(faces.get("Me")?.startsWith(FILE_URL_BASE)).toBe(true);
-    expect(faces.get("Pending")).toBeNull();
+    expect(first.body[0].faceUrl).toBeNull();
+    expect(second.body[0].faceUrl.startsWith(FILE_URL_BASE)).toBe(true);
   });
 
   it("answers 400 validation_failed with a limit details line over the page cap", async () => {
