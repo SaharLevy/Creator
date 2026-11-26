@@ -52,6 +52,11 @@ export class Manager {
    * the sheet job is queued straight away, so a character is `pending` from
    * its first second and `ready` about forty seconds later.
    *
+   * It costs `SHEET_COST_CREDITS` (shared), 1: a credit sells for $0.50
+   * (decided 2026-11-23), about 3.6× the ~$0.14 sheet call. Whether the
+   * first sheet is free is still open. The margin lives here, not in
+   * shared, because the client imports shared.
+   *
    * Two writes, character then job, with no transaction (those are kept
    * to credit moves). If the job write fails, the character is left `pending`
    * with nothing working on it; `failOrphans` finds it after

@@ -102,6 +102,7 @@
     "insufficient_credits": "Not enough credits for a new sheet.",
     "not_enough_photos": "Too few of these photos can be used now. Choose other photos.",
     "character_not_found": "This character no longer exists.",
+    "character_has_sheet": "This character already has a sheet. Make a new character to use other photos.",
     "consent_outdated": "The consent text has changed. Reload the page and accept it again."
   }
 }

@@ -46,7 +46,7 @@ export function useCharacters() {
       const before = queryClient.getQueryData<Character[]>(charactersQueryKey) ?? [];
       const after = await listByUser();
       if (leftPending(before, after)) queryClient.invalidateQueries({ queryKey: meQueryKey });
-      return after;
+      return keepFaceUrls(after);
     },
     staleTime: REFRESH_MS,
     refetchInterval: (query) =>
@@ -65,6 +65,26 @@ export function useRegenerateSheet() {
         queryClient.invalidateQueries({ queryKey: charactersQueryKey }),
         queryClient.invalidateQueries({ queryKey: meQueryKey }),
       ]),
+  });
+}
+
+/**
+ * The first URL each face was signed with, and when. The server signs a new
+ * URL on every fetch, so without this every image reloads on each 5-second
+ * poll. A face is the same file for one character and generation.
+ */
+const faceUrls = new Map<string, { url: string; at: number }>();
+
+/** Reuses a face's earlier URL while it is under half its hour-long life. */
+function keepFaceUrls(characters: Character[]): Character[] {
+  const now = Date.now();
+  return characters.map((character) => {
+    if (!character.faceUrl) return character;
+    const key = `${character._id}:${character.generation}`;
+    const kept = faceUrls.get(key);
+    if (kept && now - kept.at < REFRESH_MS) return { ...character, faceUrl: kept.url };
+    faceUrls.set(key, { url: character.faceUrl, at: now });
+    return character;
   });
 }
 

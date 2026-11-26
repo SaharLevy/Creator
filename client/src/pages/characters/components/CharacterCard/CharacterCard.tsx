@@ -11,14 +11,21 @@ import { Card, Label, Making, Picture, Status } from "./CharacterCard.style";
 
 /**
  * One character: its sheet's face, its name and where its sheet stands.
- * A turned-down character is fixed with other photos, a failed one by
- * trying again; both had their credits refunded by the server.
+ * A failed or turned-down sheet was refunded by the server. Other photos
+ * are offered only before a first sheet, the one time the server takes
+ * them (`character_has_sheet` otherwise); a failed sheet, or a turned-down
+ * redo of a character that has one, can be tried again.
  */
 export function CharacterCard({ character }: { character: Character }) {
   const { t } = useTranslation();
   const regenerate = useRegenerateSheet();
   const { status } = character;
   const pending = status === characterStatusSchema.enum.pending;
+  const stuck =
+    status === characterStatusSchema.enum.rejected || status === characterStatusSchema.enum.failed;
+  const canChoosePhotos = stuck && !character.faceUrl;
+  const canTryAgain =
+    status === characterStatusSchema.enum.failed || (stuck && Boolean(character.faceUrl));
 
   return (
     <Card>
@@ -48,7 +55,7 @@ export function CharacterCard({ character }: { character: Character }) {
           {t(`characters.note.${status}`)}
         </Typography>
       )}
-      {status === characterStatusSchema.enum.rejected && (
+      {canChoosePhotos && (
         <Button
           component={Link}
           to={`${paths.newCharacter}?replace=${character._id}`}
@@ -59,7 +66,7 @@ export function CharacterCard({ character }: { character: Character }) {
           {t("characters.choosePhotos")}
         </Button>
       )}
-      {status === characterStatusSchema.enum.failed && (
+      {canTryAgain && (
         <Button
           variant="outlined"
           size="small"
