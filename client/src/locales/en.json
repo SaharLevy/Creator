@@ -21,6 +21,7 @@
   "header": {
     "nav": "Main",
     "browse": "Browse",
+    "characters": "Characters",
     "credits_one": "{{count}} credit",
     "credits_other": "{{count}} credits"
   },
@@ -45,6 +46,43 @@
     "meta_one": "{{seconds}} s · 1 character · {{count}} credit",
     "meta_other": "{{seconds}} s · 1 character · {{count}} credits"
   },
+  "characters": {
+    "title": "Characters",
+    "intro": "The people you can put in a video. Each one is made once from their photos, then looks the same in every template.",
+    "new": "New character",
+    "newHint": "3 to 10 photos",
+    "photo": "{{label}}'s face",
+    "making": "About a minute",
+    "status": {
+      "ready_one": "Ready · {{count}} photo",
+      "ready_other": "Ready · {{count}} photos",
+      "pending": "Making the sheet",
+      "rejected": "Photos turned down",
+      "failed": "Did not finish"
+    },
+    "note": {
+      "pending": "Keep browsing. This one will be ready in about a minute.",
+      "rejected": "These photos could not be used. Pick photos of just this person, with the face in clear view. Your credits were returned.",
+      "failed": "Something went wrong while making the sheet. Your credits were returned."
+    },
+    "choosePhotos": "Choose other photos",
+    "tryAgain_one": "Try again · {{count}} credit",
+    "tryAgain_other": "Try again · {{count}} credits",
+    "empty": {
+      "title": "Start with yourself",
+      "body": "Add a few photos once. We turn them into a character you can drop into any template, and you will look the same in every video.",
+      "cta": "Add yourself",
+      "time": "About a minute",
+      "others": "Making a video for someone else? Add them the same way, with their permission.",
+      "steps": "How it works",
+      "step1": "Upload 3 to 10 photos",
+      "step1Hint": "Selfies are fine. Just one person, face in clear view.",
+      "step2": "We draw a character sheet",
+      "step2Hint": "Face, front, side and back on a clean background.",
+      "step3": "Pick them in any template",
+      "step3Hint": "The same sheet goes into every video, so the face never drifts."
+    }
+  },
   "occasions": {
     "christmas": "Christmas",
     "birthday": "Birthdays",
@@ -59,6 +97,11 @@
     "bad_credentials": "Wrong email or password.",
     "email_taken": "That email already has an account. Log in instead.",
     "rate_limited": "Too many attempts. Wait a few minutes and try again.",
-    "validation_failed": "Check your email and password and try again."
+    "validation_failed": "Check your email and password and try again.",
+    "sheet_in_progress": "This character is already being made.",
+    "insufficient_credits": "Not enough credits for a new sheet.",
+    "not_enough_photos": "Too few of these photos can be used now. Choose other photos.",
+    "character_not_found": "This character no longer exists.",
+    "consent_outdated": "The consent text has changed. Reload the page and accept it again."
   }
 }

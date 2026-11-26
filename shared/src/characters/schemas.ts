@@ -73,6 +73,15 @@ export const characterListSchema = z.array(characterSchema);
  * limit, refused here rather than at the sheet vendor after a 202.
  */
 export const MIN_USABLE_PHOTOS = 3;
+
+/**
+ * Every sheet is charged, a redo included (decided 2026-09-25). One credit
+ * sells for $0.50 (decided 2026-11-23), about 3.6× the ~$0.14 call. Whether
+ * the first sheet is free is still open. Here, not in the server, so the
+ * client can say what a button costs; the server charges from this same
+ * value.
+ */
+export const SHEET_COST_CREDITS = 1;
 export const MAX_PHOTOS = 10;
 
 export const createCharacterBodySchema = z.object({

@@ -15,7 +15,9 @@ export const theme = createTheme({
   palette: {
     mode: "dark",
     primary: { main: "#FF5B37", light: "#FF7A5C", dark: "#E5512F", contrastText: "#0B0B0D" },
-    error: { main: "#F2557A" },
+    error: { main: "#F2557A", light: "#FFB4A3" },
+    success: { main: "#8FD3A8" },
+    warning: { main: "#E8C77A" },
     background: { default: "#0B0B0D", paper: "#1C1B19" },
     text: { primary: "#F4F1EA", secondary: "#A7A39A" },
     divider: "#2E2C28",

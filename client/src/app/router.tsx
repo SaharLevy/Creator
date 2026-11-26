@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from "react-router";
 import { paths } from "../common/paths";
+import { CharactersPage } from "../pages/characters/CharactersPage";
 import { HomePage } from "../pages/home/HomePage";
 import { LoginPage } from "../pages/login/LoginPage";
 import { RegisterPage } from "../pages/register/RegisterPage";
@@ -16,7 +17,10 @@ export const router = createBrowserRouter([
   },
   {
     element: <RequireAuth />,
-    children: [{ path: paths.home, element: <HomePage /> }],
+    children: [
+      { path: paths.home, element: <HomePage /> },
+      { path: paths.characters, element: <CharactersPage /> },
+    ],
   },
   { path: "*", element: <Navigate to={paths.home} replace /> },
 ]);
