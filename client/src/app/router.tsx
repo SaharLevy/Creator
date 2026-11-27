@@ -3,6 +3,7 @@ import { paths } from "../common/paths";
 import { CharactersPage } from "../pages/characters/CharactersPage";
 import { HomePage } from "../pages/home/HomePage";
 import { LoginPage } from "../pages/login/LoginPage";
+import { NewCharacterPage } from "../pages/newCharacter/NewCharacterPage";
 import { RegisterPage } from "../pages/register/RegisterPage";
 import { RequireAuth, RequireGuest } from "./authGuards";
 
@@ -20,6 +21,7 @@ export const router = createBrowserRouter([
     children: [
       { path: paths.home, element: <HomePage /> },
       { path: paths.characters, element: <CharactersPage /> },
+      { path: paths.newCharacter, element: <NewCharacterPage /> },
     ],
   },
   { path: "*", element: <Navigate to={paths.home} replace /> },

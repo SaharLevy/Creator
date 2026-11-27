@@ -1,11 +1,13 @@
 import {
   type Character,
+  type CreateCharacterBody,
   characterListSchema,
   characterSchema,
   characterStatusSchema,
   type ObjectIdString,
+  type RegenerateSheetBody,
 } from "@creator/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "../common/api";
 import { meQueryKey } from "./users";
 
@@ -25,11 +27,24 @@ export function listByUser(): Promise<Character[]> {
   return request("/api/characters", characterListSchema, { params: { limit: LIST_LIMIT } });
 }
 
-/** A new sheet from the same photos: the "Try again" on a failed character. */
-export function regenerateSheet(id: ObjectIdString): Promise<Character> {
+/** Answers 202: the character is `pending` until its sheet lands. */
+export function create(body: CreateCharacterBody): Promise<Character> {
+  return request("/api/characters", characterSchema, { method: "POST", data: body });
+}
+
+/**
+ * A new sheet. Without `newPhotos` it is made from the same photos (the
+ * "Try again" on a failed character); with them, from other photos.
+ */
+export function regenerateSheet({
+  id,
+  newPhotos,
+}: {
+  id: ObjectIdString;
+} & RegenerateSheetBody): Promise<Character> {
   return request(`/api/characters/${id}/regenerate`, characterSchema, {
     method: "POST",
-    data: {},
+    data: { newPhotos },
   });
 }
 
@@ -56,16 +71,41 @@ export function useCharacters() {
   });
 }
 
+/**
+ * Both charge a sheet, so the list and the header's balance are fetched
+ * again. On error too: a 5xx can arrive after the charge, and a stale list
+ * invites a second paid submit.
+ */
+export function useCreateCharacter() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: create, onSettled: () => refetchAfterCharge(queryClient) });
+}
+
 export function useRegenerateSheet() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: regenerateSheet,
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: charactersQueryKey }),
-        queryClient.invalidateQueries({ queryKey: meQueryKey }),
-      ]),
+    onSettled: () => refetchAfterCharge(queryClient),
   });
+}
+
+function refetchAfterCharge(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: charactersQueryKey }),
+    queryClient.invalidateQueries({ queryKey: meQueryKey }),
+  ]);
+}
+
+/**
+ * Whether the server would take other photos for this character: its sheet
+ * was turned down or failed, and it never had one (`character_has_sheet`
+ * otherwise). The card's link and the replace form both ask this.
+ */
+export function canChoosePhotos(character: Character): boolean {
+  const stuck =
+    character.status === characterStatusSchema.enum.rejected ||
+    character.status === characterStatusSchema.enum.failed;
+  return stuck && !character.faceUrl;
 }
 
 /**

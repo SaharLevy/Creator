@@ -2,7 +2,7 @@ import { type Character, characterStatusSchema, SHEET_COST_CREDITS } from "@crea
 import { Button, CircularProgress, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { useRegenerateSheet } from "../../../../api/characters";
+import { canChoosePhotos, useRegenerateSheet } from "../../../../api/characters";
 import { errorKey } from "../../../../common/errorKey";
 import { paths } from "../../../../common/paths";
 import { Silhouette } from "../Silhouette/Silhouette";
@@ -23,7 +23,6 @@ export function CharacterCard({ character }: { character: Character }) {
   const pending = status === characterStatusSchema.enum.pending;
   const stuck =
     status === characterStatusSchema.enum.rejected || status === characterStatusSchema.enum.failed;
-  const canChoosePhotos = stuck && !character.faceUrl;
   const canTryAgain =
     status === characterStatusSchema.enum.failed || (stuck && Boolean(character.faceUrl));
 
@@ -55,7 +54,7 @@ export function CharacterCard({ character }: { character: Character }) {
           {t(`characters.note.${status}`)}
         </Typography>
       )}
-      {canChoosePhotos && (
+      {canChoosePhotos(character) && (
         <Button
           component={Link}
           to={`${paths.newCharacter}?replace=${character._id}`}
@@ -71,7 +70,7 @@ export function CharacterCard({ character }: { character: Character }) {
           variant="outlined"
           size="small"
           loading={regenerate.isPending}
-          onClick={() => regenerate.mutate(character._id)}
+          onClick={() => regenerate.mutate({ id: character._id })}
           sx={{ alignSelf: "flex-start" }}
         >
           {t("characters.tryAgain", { count: SHEET_COST_CREDITS })}

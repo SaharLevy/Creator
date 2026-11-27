@@ -60,6 +60,20 @@ export async function requestNoContent(path: string, config?: AxiosRequestConfig
   await send(path, config);
 }
 
+/**
+ * A file sent straight to storage at a presigned URL, so the bytes never
+ * pass through the API. Plain axios, not `http`: no base URL, and no session
+ * cookie for a storage host. The content type must be the one the URL was
+ * signed for.
+ */
+export async function putFile(url: string, file: File): Promise<void> {
+  try {
+    await axios.put(url, file, { headers: { "Content-Type": file.type } });
+  } catch (error) {
+    throw toApiError(url, error);
+  }
+}
+
 async function send(path: string, config?: AxiosRequestConfig): Promise<unknown> {
   try {
     const response = await http.request({ ...config, url: path });

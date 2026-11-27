@@ -21,6 +21,18 @@ export const assetSchema = z.object({
 export type Asset = z.infer<typeof assetSchema>;
 
 /**
+ * Whether a photo counts toward a character: moderation passed and the
+ * quality check did not fail (not checked yet counts). One rule, so the
+ * client's "usable" count is the number the server will accept.
+ */
+export function isUsablePhoto(asset: {
+  moderation: ModerationStatus;
+  qualityPassed?: boolean | null;
+}): boolean {
+  return asset.moderation === moderationStatusSchema.enum.ok && asset.qualityPassed !== false;
+}
+
+/**
  * Upload is two calls. This one returns a presigned URL the browser posts the
  * file to directly, so photo bytes never pass through the API. The second,
  * `POST /assets/:id/confirm`, is where quality checks and moderation get

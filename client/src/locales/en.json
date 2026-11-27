@@ -83,6 +83,49 @@
       "step3Hint": "The same sheet goes into every video, so the face never drifts."
     }
   },
+  "newCharacter": {
+    "back": "Characters",
+    "title": "New character",
+    "replaceTitle": "Choose other photos",
+    "cannotReplace": "This character can't take other photos now. Make a new character to use them.",
+    "replaceIntro": "New photos for {{label}}. They replace the ones that were turned down.",
+    "name": "Name",
+    "nameHint": "Only you see this. It is what you pick when you make a video.",
+    "photos": "Photos",
+    "photosHint": "{{min}} to {{max}} photos of the same person.",
+    "usable": "{{usable}} usable · {{min}} needed",
+    "add": "Add photos",
+    "photo": "Photo {{n}}",
+    "remove": "Remove photo {{n}}",
+    "state": {
+      "checking": "Checking",
+      "usable": "Usable",
+      "unusable": "Can't use",
+      "failed": "Didn't upload"
+    },
+    "refusal": {
+      "wrongType": "Some files were left out. Use JPEG, PNG or WebP photos.",
+      "tooMany": "Up to {{max}} photos. Remove one to add another."
+    },
+    "checked": "We check each photo after upload. Photos we can't use are left out and don't count.",
+    "submit_one": "Make character · {{count}} credit",
+    "submit_other": "Make character · {{count}} credits",
+    "replaceSubmit_one": "Make the sheet · {{count}} credit",
+    "replaceSubmit_other": "Make the sheet · {{count}} credits",
+    "time": "Takes about a minute. You can keep browsing while we work.",
+    "tips": {
+      "label": "Photo tips",
+      "good": "Photos that work",
+      "good1": "Face in clear, even light",
+      "good2": "A mix of angles: straight on, turned, full length",
+      "good3": "Just this person in the frame",
+      "skip": "Photos to skip",
+      "skip1": "Group shots",
+      "skip2": "Sunglasses, masks or heavy filters",
+      "skip3": "Tiny or blurry photos",
+      "private": "Only you can see your photos and characters."
+    }
+  },
   "occasions": {
     "christmas": "Christmas",
     "birthday": "Birthdays",
@@ -103,6 +146,7 @@
     "not_enough_photos": "Too few of these photos can be used now. Choose other photos.",
     "character_not_found": "This character no longer exists.",
     "character_has_sheet": "This character already has a sheet. Make a new character to use other photos.",
-    "consent_outdated": "The consent text has changed. Reload the page and accept it again."
+    "consent_outdated": "The consent text has changed. Reload the page and accept it again.",
+    "asset_not_found": "One of these photos is gone. Remove it and add it again."
   }
 }
