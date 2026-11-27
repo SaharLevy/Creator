@@ -19,6 +19,7 @@ export function AppHeader() {
         <NavItem to={paths.home} end>
           {t("header.browse")}
         </NavItem>
+        <NavItem to={paths.characters}>{t("header.characters")}</NavItem>
       </Nav>
       {user && (
         <Account>

@@ -5,6 +5,7 @@ import {
   ledgerReasonSchema,
   MIN_USABLE_PHOTOS,
   moderationStatusSchema,
+  SHEET_COST_CREDITS,
 } from "@creator/shared";
 import type { Types } from "mongoose";
 import { Repo as AssetRepo } from "../assets/repo.js";
@@ -30,13 +31,6 @@ import type {
 /** Long enough that a character created a second ago still has its job write in flight. */
 export const ORPHAN_AFTER_MS = 5 * 60 * 1000;
 
-/**
- * Every sheet is charged, a redo included (decided 2026-09-25). One credit
- * sells for $0.50 (decided 2026-11-23), about 3.6× the ~$0.14 call. Whether
- * the first sheet is free is still open.
- */
-export const SHEET_COST_CREDITS = 1;
-
 /** The face URL on a character's card: long enough for one visit. */
 const BROWSER_URL_TTL_SECONDS = 60 * 60;
 
@@ -57,6 +51,11 @@ export class Manager {
    * the Rekognition step exists every photo with `moderation: ok` counts;
    * the sheet job is queued straight away, so a character is `pending` from
    * its first second and `ready` about forty seconds later.
+   *
+   * It costs `SHEET_COST_CREDITS` (shared), 1: a credit sells for $0.50
+   * (decided 2026-11-23), about 3.6× the ~$0.14 sheet call. Whether the
+   * first sheet is free is still open. The margin lives here, not in
+   * shared, because the client imports shared.
    *
    * Two writes, character then job, with no transaction (those are kept
    * to credit moves). If the job write fails, the character is left `pending`

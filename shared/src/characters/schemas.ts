@@ -75,6 +75,13 @@ export const characterListSchema = z.array(characterSchema);
 export const MIN_USABLE_PHOTOS = 3;
 export const MAX_PHOTOS = 10;
 
+/**
+ * What one character sheet costs. Every sheet is charged, a redo included
+ * (decided 2026-09-25). Here so the client can say what a button costs;
+ * the server charges from this same value.
+ */
+export const SHEET_COST_CREDITS = 1;
+
 export const createCharacterBodySchema = z.object({
   label: z.string().min(1).max(60),
   assetIds: z.array(objectIdString).min(MIN_USABLE_PHOTOS).max(MAX_PHOTOS),
