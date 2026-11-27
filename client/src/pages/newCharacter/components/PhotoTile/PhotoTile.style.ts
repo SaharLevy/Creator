@@ -31,8 +31,8 @@ export const Tile = styled("div", { shouldForwardProp: (prop) => prop !== "state
 /** A 44px target around a small dark disc, so it is easy to hit without covering the photo. */
 export const Remove = styled("button")(({ theme }) => ({
   position: "absolute",
-  top: 2,
-  right: 2,
+  top: theme.spacing(0.25),
+  right: theme.spacing(0.25),
   width: 44,
   height: 44,
   display: "flex",
@@ -65,7 +65,7 @@ export const Badge = styled("span", { shouldForwardProp: (prop) => prop !== "sta
   alignItems: "center",
   gap: theme.spacing(0.75),
   padding: theme.spacing(0.5, 1),
-  borderRadius: 6,
+  borderRadius: Number(theme.shape.borderRadius) / 2,
   backgroundColor: theme.palette.background.default,
   color: stateColor(theme, state),
   fontSize: 12,

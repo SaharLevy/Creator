@@ -25,7 +25,10 @@ function Mark({ d }: { d: string }) {
   );
 }
 
-/** One picked photo and where its upload and checks stand. Removable once it has an asset or failed. */
+/**
+ * One picked photo and where its upload and checks stand. No `onRemove`
+ * while the form is submitting: the photos are on their way to the sheet.
+ */
 export function PhotoTile({
   photo,
   n,
@@ -33,16 +36,15 @@ export function PhotoTile({
 }: {
   photo: Photo;
   n: number;
-  onRemove: () => void;
+  onRemove: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   const { state } = photo;
-  const removable = state !== photoStateSchema.enum.checking || photo.assetId !== null;
 
   return (
     <Tile state={state}>
       <img src={photo.previewUrl} alt={t("newCharacter.photo", { n })} />
-      {removable && (
+      {onRemove && (
         <Remove type="button" aria-label={t("newCharacter.remove", { n })} onClick={onRemove}>
           <span>
             <Mark d={CROSS} />

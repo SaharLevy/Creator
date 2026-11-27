@@ -8,7 +8,7 @@ export const Panel = styled("aside")(({ theme }) => ({
   flexDirection: "column",
   gap: theme.spacing(3),
   padding: theme.spacing(3),
-  borderRadius: 16,
+  borderRadius: theme.shape.borderRadius,
   backgroundColor: theme.palette.background.paper,
   boxShadow: `0 0 0 1px ${theme.palette.divider}`,
 }));

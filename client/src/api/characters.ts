@@ -74,18 +74,27 @@ export function useCharacters() {
 /**
  * Both charge a sheet, so the list and the header's balance are fetched
  * again. On error too: a 5xx can arrive after the charge, and a stale list
- * invites a second paid submit.
+ * invites a second paid submit. The refetch is not awaited, so the caller
+ * moves on at once instead of re-rendering a form whose character just
+ * turned pending.
  */
 export function useCreateCharacter() {
   const queryClient = useQueryClient();
-  return useMutation({ mutationFn: create, onSettled: () => refetchAfterCharge(queryClient) });
+  return useMutation({
+    mutationFn: create,
+    onSettled: () => {
+      refetchAfterCharge(queryClient);
+    },
+  });
 }
 
 export function useRegenerateSheet() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: regenerateSheet,
-    onSettled: () => refetchAfterCharge(queryClient),
+    onSettled: () => {
+      refetchAfterCharge(queryClient);
+    },
   });
 }
 

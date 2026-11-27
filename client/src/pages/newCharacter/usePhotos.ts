@@ -35,6 +35,7 @@ export function usePhotos() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const previews = useRef(new Set<string>());
+  const removed = useRef(new Set<string>());
 
   useEffect(() => {
     const urls = previews.current;
@@ -65,22 +66,29 @@ export function usePhotos() {
       previews.current.add(photo.previewUrl);
       setPhotos((current) => [...current, photo]);
       upload(file, contentType).then(
-        (asset) => update(photo.key, { assetId: asset._id, state: stateOf(asset) }),
+        (asset) => {
+          if (removed.current.has(photo.key)) {
+            discard(asset._id);
+          } else {
+            update(photo.key, { assetId: asset._id, state: stateOf(asset) });
+          }
+        },
         () => update(photo.key, { state: photoStateSchema.enum.failed })
       );
     }
   }
 
   /**
-   * Not offered while a photo is uploading, so an upload never lands after
-   * its tile is gone. One still in moderation can go: it already has its id. A failed delete only leaves an unused file behind.
+   * Allowed mid-upload, so a stalled upload never blocks the form. An upload
+   * that lands after its tile is gone is deleted then.
    */
   function remove(photo: Photo) {
     URL.revokeObjectURL(photo.previewUrl);
     previews.current.delete(photo.previewUrl);
+    removed.current.add(photo.key);
     setPhotos((current) => current.filter((p) => p.key !== photo.key));
     setRefusal(null);
-    if (photo.assetId) deleteAsset(photo.assetId).catch(() => undefined);
+    if (photo.assetId) discard(photo.assetId);
   }
 
   const usableIds = photos.flatMap((p) =>
@@ -89,6 +97,11 @@ export function usePhotos() {
   const checking = photos.some((p) => p.state === photoStateSchema.enum.checking);
 
   return { photos, refusal, usableIds, checking, add, remove };
+}
+
+/** A failed delete only leaves an unused file behind, like an upload never confirmed. */
+function discard(id: ObjectIdString) {
+  deleteAsset(id).catch(() => undefined);
 }
 
 /**

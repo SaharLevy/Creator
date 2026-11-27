@@ -17,6 +17,7 @@ import {
   useRegenerateSheet,
 } from "../../api/characters";
 import { AppHeader } from "../../common/AppHeader/AppHeader";
+import { ApiError } from "../../common/api";
 import { errorKey } from "../../common/errorKey";
 import { paths } from "../../common/paths";
 import { PhotoTile } from "./components/PhotoTile/PhotoTile";
@@ -34,6 +35,16 @@ import {
   Title,
 } from "./NewCharacterPage.style";
 import { usePhotos } from "./usePhotos";
+
+/**
+ * Whether the server answered with a refusal (4xx), which charges nothing.
+ * Anything else (no response, a 5xx, a body that failed its schema) may
+ * have come after the charge, so the page goes to the list, where a
+ * character that was made shows, instead of inviting a second paid submit.
+ */
+function refused(error: Error): boolean {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500;
+}
 
 const uploadAccept = uploadUrlBodySchema.shape.contentType.options.join(",");
 
@@ -72,7 +83,12 @@ export function NewCharacterPage() {
     event.preventDefault();
     if (!canSubmit) return;
     const newPhotos = { assetIds: usableIds, consentVersion: characterConsent.version };
-    const done = { onSuccess: () => navigate(paths.characters) };
+    const done = {
+      onSuccess: () => navigate(paths.characters),
+      onError: (error: Error) => {
+        if (!refused(error)) navigate(paths.characters);
+      },
+    };
     if (replacing) {
       regenerate.mutate({ id: replacing._id, newPhotos }, done);
     } else {
@@ -132,10 +148,10 @@ export function NewCharacterPage() {
                       key={photo.key}
                       photo={photo}
                       n={i + 1}
-                      onRemove={() => remove(photo)}
+                      onRemove={mutation.isPending ? undefined : () => remove(photo)}
                     />
                   ))}
-                  {photos.length < MAX_PHOTOS && (
+                  {photos.length < MAX_PHOTOS && !mutation.isPending && (
                     <AddTile>
                       <span aria-hidden="true">+</span>
                       {t("newCharacter.add")}
