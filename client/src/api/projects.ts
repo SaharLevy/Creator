@@ -52,14 +52,25 @@ export function isFinished(status: RenderJobStatus): boolean {
   );
 }
 
-/** The newest render of a project, polled until it finishes; a failed fetch is retried more slowly. `null` polls nothing. */
-export function useRenderStatus(id: ObjectIdString | null) {
+export function statusQueryKey(id: ObjectIdString | null) {
+  return ["projects", id, "status"];
+}
+
+/**
+ * The newest render of a project, polled until it finishes; a failed fetch
+ * is retried more slowly. `null` polls nothing. `pastJobId` is a job that
+ * came before the one being waited for: it is polled past, not stopped at.
+ */
+export function useRenderStatus(
+  id: ObjectIdString | null,
+  pastJobId: ObjectIdString | null = null
+) {
   return useQuery({
-    queryKey: ["projects", id, "status"],
+    queryKey: statusQueryKey(id),
     queryFn: id === null ? skipToken : () => findStatus(id),
     refetchInterval: (query) => {
       const { data, status } = query.state;
-      if (data && isFinished(data.status)) return false;
+      if (data && data.jobId !== pastJobId && isFinished(data.status)) return false;
       return status === "error" ? STATUS_RETRY_MS : STATUS_POLL_MS;
     },
   });

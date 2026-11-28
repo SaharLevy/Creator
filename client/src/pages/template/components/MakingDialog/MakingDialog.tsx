@@ -27,11 +27,14 @@ const REFUND_SETTLE_MS = 3 * 1000;
  */
 export function MakingDialog({
   projectId,
+  pastJobId,
   label,
   onClose,
   onRetry,
 }: {
   projectId: ObjectIdString;
+  /** The failed job this render retries; until a newer one shows up, it is still queued. */
+  pastJobId: ObjectIdString | null;
   label: string;
   onClose: () => void;
   /** After a failure: back to the form, to try again. */
@@ -39,7 +42,7 @@ export function MakingDialog({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const status = useRenderStatus(projectId);
+  const status = useRenderStatus(projectId, pastJobId);
   const [closeable, setCloseable] = useState(false);
 
   useEffect(() => {
@@ -47,7 +50,7 @@ export function MakingDialog({
     return () => window.clearTimeout(timer);
   }, []);
 
-  const job = status.data;
+  const job = status.data?.jobId === pastJobId ? undefined : status.data;
   const finished = job ? isFinished(job.status) : false;
   const done = job?.status === renderJobStatusSchema.enum.completed;
   const processing = job?.status === renderJobStatusSchema.enum.processing;

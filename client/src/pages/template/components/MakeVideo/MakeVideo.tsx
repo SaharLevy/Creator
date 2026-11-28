@@ -1,6 +1,7 @@
 import {
   characterStatusSchema,
   type FieldValues,
+  fieldInputTypeSchema,
   fieldKindSchema,
   type ObjectIdString,
   type Template,
@@ -141,6 +142,7 @@ export function MakeVideo({ template }: { template: Template }) {
                   </FieldHead>
                   <TextField
                     id={`field-${field.key}`}
+                    type={field.inputType}
                     value={value}
                     required={field.required}
                     disabled={locked}
@@ -150,7 +152,8 @@ export function MakeVideo({ template }: { template: Template }) {
                     helperText={
                       field.kind === fieldKindSchema.enum.diegetic
                         ? t("makeVideo.diegeticHint", counts)
-                        : t("makeVideo.length", counts)
+                        : field.inputType === fieldInputTypeSchema.enum.text &&
+                          t("makeVideo.length", counts)
                     }
                     slotProps={{ htmlInput: { maxLength: field.maxLength } }}
                   />
@@ -189,7 +192,8 @@ export function MakeVideo({ template }: { template: Template }) {
 
       {started && watching && (
         <MakingDialog
-          projectId={started}
+          projectId={started.projectId}
+          pastJobId={started.pastJobId}
           label={picked?.label ?? ""}
           onClose={() => setWatching(false)}
           onRetry={() => {
