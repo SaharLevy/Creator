@@ -9,6 +9,14 @@ export const overlayPositionSchema = z.enum(["upper-third", "centre", "lower-thi
 export type OverlayPosition = z.infer<typeof overlayPositionSchema>;
 
 /**
+ * The fonts the overlay can draw, one per file in `server/fonts/`. Keys name
+ * the family, not the look: the client's "Classic" or "Script" labels can
+ * change without touching stored projects.
+ */
+export const overlayFontSchema = z.enum(["playfair", "great-vibes", "montserrat", "bebas-neue"]);
+export type OverlayFont = z.infer<typeof overlayFontSchema>;
+
+/**
  * How the free text layer looks. Change anything here and FFmpeg redraws
  * over the existing master — no AI, no vendor slot, no charge, about two
  * seconds. The words are not here: they are the project's `fieldValues`,
@@ -20,7 +28,7 @@ export type OverlayPosition = z.infer<typeof overlayPositionSchema>;
  * authored length is known.
  */
 export const overlayConfigSchema = z.object({
-  font: z.string().min(1),
+  font: overlayFontSchema,
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   position: overlayPositionSchema,
   showAt: z.number().nonnegative(),

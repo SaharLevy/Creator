@@ -9,6 +9,7 @@ import {
   fieldKindSchema,
   moderationStatusSchema,
   occasionSchema,
+  overlayFontSchema,
   overlayPositionSchema,
   projectListSchema,
   projectSchema,
@@ -147,7 +148,7 @@ function makeTemplate(status: TemplateStatus = templateStatusSchema.enum.live) {
         type: pipelineStepTypeSchema.enum.ffmpeg,
         overlayDefaults: {
           lineFields: ["name", "message"],
-          font: "playfair",
+          font: overlayFontSchema.enum.playfair,
           color: "#F5E6C8",
           position: overlayPositionSchema.enum["lower-third"],
           showAt: 1,
@@ -881,7 +882,7 @@ describe("GET /api/projects/files/:token", () => {
 
 describe("PATCH /:id/overlay and the answers a render carries", () => {
   const look = {
-    font: "playfair",
+    font: overlayFontSchema.enum.playfair,
     color: "#FFFFFF",
     position: overlayPositionSchema.enum.centre,
     showAt: 2,

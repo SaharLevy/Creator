@@ -4,7 +4,7 @@ import { copyFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { characterConsent } from "@creator/shared";
+import { characterConsent, overlayFontSchema } from "@creator/shared";
 import { jest } from "@jest/globals";
 import { Types } from "mongoose";
 import type { FinalizeJob, RendersJob } from "../../src/config/queues.js";
@@ -154,7 +154,7 @@ async function makeTemplate() {
         type: "ffmpeg",
         overlayDefaults: {
           lineFields: ["name"],
-          font: "playfair",
+          font: overlayFontSchema.enum.playfair,
           color: "#F5E6C8",
           position: "lower-third",
           showAt: 1,
@@ -259,7 +259,12 @@ describe("ffmpeg failing on the overlay step", () => {
 });
 
 describe("re-export", () => {
-  const look = { font: "playfair", color: "#FFFFFF", position: "centre", showAt: 2 } as const;
+  const look = {
+    font: overlayFontSchema.enum.playfair,
+    color: "#FFFFFF",
+    position: "centre",
+    showAt: 2,
+  } as const;
 
   /** A finished render, then the overlay route's work: the project claimed and a re-export queued. */
   async function reExportQueued() {

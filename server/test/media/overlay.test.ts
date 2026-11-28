@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type OverlayFont, overlayFontSchema } from "@creator/shared";
 import {
   drawtextFilter,
   fontFileExists,
@@ -41,7 +42,7 @@ afterAll(() => {
 const overlay = {
   line1: "נועם's: 100%",
   line2: "Christmas 2026",
-  font: "playfair",
+  font: overlayFontSchema.enum.playfair,
   color: "#F5E6C8",
   position: "lower-third" as const,
   showAt: 1,
@@ -49,8 +50,7 @@ const overlay = {
 
 describe("overlay", () => {
   it("ships a font file for every name it accepts", () => {
-    expect(fontFileExists("playfair")).toBe(true);
-    expect(fontFileExists("comic")).toBe(false);
+    for (const font of overlayFontSchema.options) expect(fontFileExists(font)).toBe(true);
   });
 
   it("keeps the user's text out of the filter grammar and gates on showAt", () => {
@@ -62,26 +62,28 @@ describe("overlay", () => {
   });
 
   it("refuses an unknown font or a bad colour before touching ffmpeg", () => {
-    expect(() => drawtextFilter({ ...overlay, font: "../evil" }, ["a", "b"])).toThrow(
-      /Unknown overlay font/
-    );
+    const evil = { ...overlay, font: "../evil" as OverlayFont };
+    expect(() => drawtextFilter(evil, ["a", "b"])).toThrow(/Unknown overlay font/);
     expect(() => drawtextFilter({ ...overlay, color: "red" }, ["a", "b"])).toThrow(/colour/);
   });
 
-  it("writes an export trimmed to the authored length, with the text drawn", async () => {
-    const out = join(dir, "export.mp4");
-    await renderExport({
-      masterPath: join(dir, "master.mp4"),
-      outPath: out,
-      overlay,
-      durationSeconds: 3,
-    });
-    expect(await probeDuration(out)).toBeCloseTo(3, 1);
-    expect(await probeDimensions(out)).toEqual({ width: 180, height: 320 });
-  });
+  it.each(overlayFontSchema.options)(
+    "writes an export trimmed to length, drawn in %s",
+    async (font) => {
+      const out = join(dir, `export-${font}.mp4`);
+      await renderExport({
+        masterPath: join(dir, "master.mp4"),
+        outPath: out,
+        overlay: { ...overlay, font },
+        durationSeconds: 3,
+      });
+      expect(await probeDuration(out)).toBeCloseTo(3, 1);
+      expect(await probeDimensions(out)).toEqual({ width: 180, height: 320 });
+    }
+  );
 
   it("takes a poster frame from the export", async () => {
-    const out = join(dir, "export.mp4");
+    const out = join(dir, "export-playfair.mp4");
     const poster = join(dir, "poster.jpg");
     await posterFrame(out, poster, 2);
     expect(existsSync(poster)).toBe(true);
