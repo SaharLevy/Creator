@@ -163,7 +163,6 @@ export function MakeVideo({ template }: { template: Template }) {
           </fieldset>
         )}
 
-        {make.error && <Alert severity="error">{t(errorKey(make.error))}</Alert>}
         <Submit>
           {started ? (
             <Button variant="contained" size="large" onClick={() => setWatching(true)}>

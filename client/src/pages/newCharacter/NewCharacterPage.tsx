@@ -186,7 +186,6 @@ export function NewCharacterPage() {
                 <label htmlFor="character-consent">{characterConsent.wording}</label>
               </Consent>
 
-              {mutation.error && <Alert severity="error">{t(errorKey(mutation.error))}</Alert>}
               <Submit>
                 <Button
                   type="submit"

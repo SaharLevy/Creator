@@ -51,6 +51,7 @@ export function useRegister() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: register,
+    meta: { inlineError: true },
     onSuccess: (user) => switchAccount(queryClient, user),
   });
 }
@@ -59,6 +60,7 @@ export function useLogin() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: login,
+    meta: { inlineError: true },
     onSuccess: (user) => switchAccount(queryClient, user),
   });
 }
