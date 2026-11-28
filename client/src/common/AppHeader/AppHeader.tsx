@@ -20,6 +20,7 @@ export function AppHeader() {
           {t("header.browse")}
         </NavItem>
         <NavItem to={paths.characters}>{t("header.characters")}</NavItem>
+        <NavItem to={paths.myVideos}>{t("header.myVideos")}</NavItem>
       </Nav>
       {user && (
         <Account>

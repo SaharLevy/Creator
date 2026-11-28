@@ -17,6 +17,15 @@ function apiUrl(): string {
 }
 
 /**
+ * A full URL on the server, for what the browser opens itself rather than
+ * through `request`: a download, or a share link to copy. Joined as axios
+ * joins `baseURL`, so a path in `VITE_API_URL` is kept.
+ */
+export function apiHref(path: string): string {
+  return `${API_URL.replace(/\/+$/, "")}${path}`;
+}
+
+/**
  * A failed request, carrying the server's `{ message, code, details }`.
  * Pages show it by `code` through `errorKey()`; `message` is for logs and
  * devtools only, never rendered. Anything that isn't the error shape (a

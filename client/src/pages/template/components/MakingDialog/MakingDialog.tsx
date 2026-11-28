@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { isFinished, useRenderStatus } from "../../../../api/projects";
+import { isFinished, REFUND_SETTLE_MS, useRenderStatus } from "../../../../api/projects";
 import { meQueryKey } from "../../../../api/users";
 import { errorKey } from "../../../../common/errorKey";
 import { paths } from "../../../../common/paths";
@@ -12,12 +12,6 @@ import { Actions, Body, Step, Steps } from "./MakingDialog.style";
 
 /** How long the dialog shows only progress before it says the tab can be closed. */
 const CLOSEABLE_AFTER_MS = 30 * 1000;
-
-/**
- * The server marks a job failed before it refunds, so a balance read the
- * moment the job stops can miss the refund. It is read again this much later.
- */
-const REFUND_SETTLE_MS = 3 * 1000;
 
 /**
  * Live status of the render just started. A render takes minutes, so after
