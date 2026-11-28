@@ -3,7 +3,6 @@ import { Button, CircularProgress, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { canChoosePhotos, useRegenerateSheet } from "../../../../api/characters";
-import { errorKey } from "../../../../common/errorKey";
 import { paths } from "../../../../common/paths";
 import { Silhouette } from "../../../../common/Silhouette/Silhouette";
 import { StatusIcon } from "../StatusIcon/StatusIcon";
@@ -75,11 +74,6 @@ export function CharacterCard({ character }: { character: Character }) {
         >
           {t("characters.tryAgain", { count: SHEET_COST_CREDITS })}
         </Button>
-      )}
-      {regenerate.error && (
-        <Typography variant="body2" color="error">
-          {t(errorKey(regenerate.error))}
-        </Typography>
       )}
     </Card>
   );

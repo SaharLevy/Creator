@@ -82,6 +82,7 @@ export function useCreateCharacter() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: create,
+    meta: { inlineError: true },
     onSettled: () => {
       refetchAfterCharge(queryClient);
     },

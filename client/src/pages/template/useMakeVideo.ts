@@ -27,12 +27,13 @@ export type Started = { projectId: ObjectIdString; pastJobId: ObjectIdString | n
  * render renders the same project again instead of leaving a failed one.
  * A reused project is checked for a live job first: a render whose every
  * answer was lost may have finished since, and the server would charge for
- * it again. A ref, not `isPending`, refuses a second submit in the same tick.
+ * it again. A second submit in the same tick joins the one in flight, held
+ * in a ref because `isPending` has not turned true yet.
  */
 export function useMakeVideo(templateId: ObjectIdString) {
   const queryClient = useQueryClient();
   const draft = useRef<Draft | null>(null);
-  const inFlight = useRef(false);
+  const inFlight = useRef<Promise<Started> | null>(null);
 
   async function start(characterId: ObjectIdString, fieldValues: FieldValues): Promise<Started> {
     let pastJobId: ObjectIdString | null = null;
@@ -61,15 +62,15 @@ export function useMakeVideo(templateId: ObjectIdString) {
       characterId: ObjectIdString;
       fieldValues: FieldValues;
     }): Promise<Started> => {
-      if (inFlight.current) throw new Error("A render request is already in flight");
-      inFlight.current = true;
-      try {
-        const started = await start(characterId, fieldValues);
-        queryClient.removeQueries({ queryKey: statusQueryKey(started.projectId) });
-        return started;
-      } finally {
-        inFlight.current = false;
-      }
+      inFlight.current ??= start(characterId, fieldValues)
+        .then((started) => {
+          queryClient.removeQueries({ queryKey: statusQueryKey(started.projectId) });
+          return started;
+        })
+        .finally(() => {
+          inFlight.current = null;
+        });
+      return inFlight.current;
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: meQueryKey });

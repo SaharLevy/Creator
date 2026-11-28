@@ -1,9 +1,8 @@
 import type { User } from "@creator/shared";
-import { Alert, Divider, MenuItem, MenuList, Popover, Typography } from "@mui/material";
+import { Divider, MenuItem, MenuList, Popover, Typography } from "@mui/material";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLogout } from "../../api/users";
-import { errorKey } from "../errorKey";
 import { Initial, Summary, Trigger } from "./AccountMenu.style";
 
 /**
@@ -11,7 +10,8 @@ import { Initial, Summary, Trigger } from "./AccountMenu.style";
  * mockup, so it works the same on touch and keyboard. The summary (who you
  * are, your credits) sits above the menu rather than in it, and focus moves
  * to the first action once the panel has finished opening, so arrow keys
- * work straight away. Only what exists today is listed.
+ * work straight away. Picking an item closes the panel, so an error toast
+ * is not hidden behind it. Only what exists today is listed.
  */
 export function AccountMenu({ user }: { user: User }) {
   const { t } = useTranslation();
@@ -48,9 +48,15 @@ export function AccountMenu({ user }: { user: User }) {
           </Typography>
         </Summary>
         <Divider />
-        {logout.error && <Alert severity="error">{t(errorKey(logout.error))}</Alert>}
         <MenuList aria-label={t("accountMenu.open")}>
-          <MenuItem ref={firstItem} onClick={() => logout.mutate()} disabled={logout.isPending}>
+          <MenuItem
+            ref={firstItem}
+            onClick={() => {
+              setAnchor(null);
+              logout.mutate();
+            }}
+            disabled={logout.isPending}
+          >
             {t("accountMenu.logout")}
           </MenuItem>
         </MenuList>

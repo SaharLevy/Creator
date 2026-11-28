@@ -10,6 +10,7 @@ import { Alert, Button, Checkbox, CircularProgress, TextField, Typography } from
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
+import { toast } from "sonner";
 import {
   canChoosePhotos,
   useCharacters,
@@ -20,6 +21,7 @@ import { AppHeader } from "../../common/AppHeader/AppHeader";
 import { ApiError } from "../../common/api";
 import { errorKey } from "../../common/errorKey";
 import { paths } from "../../common/paths";
+import { showError } from "../../common/Toaster/showError";
 import { PhotoTile } from "./components/PhotoTile/PhotoTile";
 import { PhotoTips } from "./components/PhotoTips/PhotoTips";
 import {
@@ -41,6 +43,9 @@ import { usePhotos } from "./usePhotos";
  * Anything else (no response, a 5xx, a body that failed its schema) may
  * have come after the charge, so the page goes to the list, where a
  * character that was made shows, instead of inviting a second paid submit.
+ * For a new character it says so, rather than the generic "try again":
+ * a create that went through is not refused the second time, and charges.
+ * A failed regenerate is safe to retry, so it keeps the generic toast.
  */
 function refused(error: Error): boolean {
   return error instanceof ApiError && error.status >= 400 && error.status < 500;
@@ -83,17 +88,36 @@ export function NewCharacterPage() {
     event.preventDefault();
     if (!canSubmit) return;
     const newPhotos = { assetIds: usableIds, consentVersion: characterConsent.version };
-    const done = {
-      onSuccess: () => navigate(paths.characters),
-      onError: (error: Error) => {
-        if (!refused(error)) navigate(paths.characters);
-      },
-    };
+    const toList = () => navigate(paths.characters);
     if (replacing) {
-      regenerate.mutate({ id: replacing._id, newPhotos }, done);
-    } else {
-      create.mutate({ label: label.trim(), ...newPhotos }, done);
+      regenerate.mutate(
+        { id: replacing._id, newPhotos },
+        {
+          onSuccess: toList,
+          onError: (error) => {
+            if (!refused(error)) toList();
+          },
+        }
+      );
+      return;
     }
+    create.mutate(
+      { label: label.trim(), ...newPhotos },
+      {
+        onSuccess: toList,
+        onError: (error) => {
+          if (refused(error)) {
+            showError(error);
+            return;
+          }
+          toast(t("newCharacter.unconfirmed"), {
+            id: "character-unconfirmed",
+            duration: Number.POSITIVE_INFINITY,
+          });
+          toList();
+        },
+      }
+    );
   }
 
   return (
@@ -186,7 +210,6 @@ export function NewCharacterPage() {
                 <label htmlFor="character-consent">{characterConsent.wording}</label>
               </Consent>
 
-              {mutation.error && <Alert severity="error">{t(errorKey(mutation.error))}</Alert>}
               <Submit>
                 <Button
                   type="submit"
