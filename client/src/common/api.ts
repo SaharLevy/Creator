@@ -18,10 +18,11 @@ function apiUrl(): string {
 
 /**
  * A full URL on the server, for what the browser opens itself rather than
- * through `request`: a download, or a share link to copy.
+ * through `request`: a download, or a share link to copy. Joined as axios
+ * joins `baseURL`, so a path in `VITE_API_URL` is kept.
  */
 export function apiHref(path: string): string {
-  return new URL(path, API_URL).toString();
+  return `${API_URL.replace(/\/+$/, "")}${path}`;
 }
 
 /**
