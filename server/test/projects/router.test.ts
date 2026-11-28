@@ -521,6 +521,7 @@ describe("GET /api/projects/:id", () => {
     const poster = await fetchFile(posterUrl ?? "");
     expect(poster.status).toBe(200);
     expect(poster.body).toEqual(POSTER);
+    expect(videoUrl?.startsWith(FILE_URL_BASE)).toBe(true);
     expect((await fetchFile(videoUrl ?? "")).body).toEqual(EXPORT);
   });
 });

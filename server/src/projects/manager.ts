@@ -285,7 +285,7 @@ export class Manager {
     };
   }
 
-  /** Storage keys never leave the server; the poster goes out as a signed URL. */
+  /** Storage keys never leave the server; the poster and the export go out as signed URLs. */
   static async toResponse(project: ProjectDoc): Promise<ProjectResponse> {
     const [posterUrl, videoUrl] = await Promise.all([
       browserUrl(project.posterKey),
