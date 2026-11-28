@@ -11,7 +11,6 @@ import type { Types } from "mongoose";
 import { Repo as CharacterRepo } from "../characters/repo.js";
 import type { CharacterDoc } from "../characters/types.js";
 import { Manager as LedgerManager } from "../creditLedger/manager.js";
-import { FONTS } from "../media/overlay.js";
 import {
   overlayLines,
   Manager as RenderJobManager,
@@ -351,20 +350,19 @@ function checkFieldValues(fieldSchema: TemplateField[], fieldValues: FieldValues
 }
 
 /**
- * Refused here so they never reach FFmpeg: a font that isn't one of ours,
- * and text that would show for under a second. The poster frame is taken
+ * Refused here so it never reaches FFmpeg: text that would show for under
+ * a second. The font needs no check here: zod already refused a name
+ * outside `overlayFontSchema`, and `FONTS` maps every member to a file. The
+ * poster frame is taken
  * at most a second after `showAt`, so this also keeps the text on the
  * poster the share card uses.
  */
 function checkOverlayConfig(overlayConfig: OverlayConfigResponse, durationSeconds: number): void {
-  const details: string[] = [];
-  if (!Object.hasOwn(FONTS, overlayConfig.font)) details.push("overlayConfig.font: unknown font");
   const latestShowAt = durationSeconds - MIN_TEXT_SECONDS;
   if (overlayConfig.showAt > latestShowAt) {
-    details.push(`overlayConfig.showAt: must be at most ${latestShowAt} seconds`);
-  }
-  if (details.length > 0) {
-    throw new BadRequestError(errorCodeSchema.enum.validation_failed, details);
+    throw new BadRequestError(errorCodeSchema.enum.validation_failed, [
+      `overlayConfig.showAt: must be at most ${latestShowAt} seconds`,
+    ]);
   }
 }
 

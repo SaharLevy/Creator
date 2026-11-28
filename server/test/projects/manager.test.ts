@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { characterConsent } from "@creator/shared";
+import { characterConsent, overlayFontSchema, overlayPositionSchema } from "@creator/shared";
 import { jest } from "@jest/globals";
 import { Types } from "mongoose";
 import { Repo as AssetRepo } from "../../src/assets/repo.js";
@@ -100,9 +100,9 @@ async function makeTemplate() {
         type: "ffmpeg",
         overlayDefaults: {
           lineFields: ["name"],
-          font: "playfair",
+          font: overlayFontSchema.enum.playfair,
           color: "#F5E6C8",
-          position: "lower-third",
+          position: overlayPositionSchema.enum["lower-third"],
           showAt: 1,
         },
       },
@@ -265,7 +265,12 @@ describe("share slug", () => {
 });
 
 describe("updateOverlay", () => {
-  const look = { font: "playfair", color: "#FFFFFF", position: "centre", showAt: 2 } as const;
+  const look = {
+    font: overlayFontSchema.enum.playfair,
+    color: "#FFFFFF",
+    position: overlayPositionSchema.enum.centre,
+    showAt: 2,
+  } as const;
 
   /** A project as a finished render leaves it: a completed job and a master key, no files. */
   async function makeRenderedProject() {

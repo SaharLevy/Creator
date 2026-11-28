@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type OverlayConfig, overlayConfigSchema } from "@creator/shared";
+import { type OverlayConfig, type OverlayFont, overlayConfigSchema } from "@creator/shared";
 import { runMedia } from "./exec.js";
 
 /**
@@ -21,8 +21,11 @@ const FRAME_TIMEOUT_MS = 60 * 1000;
  */
 const FONT_DIR =
   process.env.OVERLAY_FONT_DIR ?? resolve(dirname(fileURLToPath(import.meta.url)), "../../fonts");
-export const FONTS: Record<string, string> = {
+export const FONTS: Record<OverlayFont, string> = {
   playfair: "PlayfairDisplay.ttf",
+  "great-vibes": "GreatVibes.ttf",
+  montserrat: "Montserrat-SemiBold.ttf",
+  "bebas-neue": "BebasNeue.ttf",
 };
 
 /** The project's overlay style plus the two lines of text it draws. */
@@ -47,11 +50,15 @@ export interface ExportSpec {
  * filter says `textfile=`, with `expansion=none` so nothing inside is
  * interpreted. Two lines stacked at the chosen third of the frame, shown
  * from `showAt` via `enable='gte(t,N)'`. Sizes are fractions of frame
- * height so one config lands the same on 720p and 1080p.
+ * height so one config lands the same on 720p and 1080p. The font is
+ * checked again although its type says it can't miss: repo updates skip
+ * Mongoose validators, so a stored document could still name any path.
  */
 export function drawtextFilter(overlay: OverlaySpec, textFiles: [string, string]): string {
+  if (!Object.hasOwn(FONTS, overlay.font)) {
+    throw new Error(`Unknown overlay font "${overlay.font}".`);
+  }
   const file = FONTS[overlay.font];
-  if (file === undefined) throw new Error(`Unknown overlay font "${overlay.font}".`);
   if (!overlayConfigSchema.shape.color.safeParse(overlay.color).success) {
     throw new Error(`Bad overlay colour "${overlay.color}".`);
   }
@@ -129,9 +136,8 @@ export async function posterFrame(
   );
 }
 
-export function fontFileExists(font: string): boolean {
-  const file = FONTS[font];
-  return file !== undefined && existsSync(resolve(FONT_DIR, file));
+export function fontFileExists(font: OverlayFont): boolean {
+  return existsSync(resolve(FONT_DIR, FONTS[font]));
 }
 
 /** Windows paths carry a drive colon, which the filter parser reads as an option separator. */

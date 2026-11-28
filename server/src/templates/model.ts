@@ -3,6 +3,7 @@ import {
   fieldInputTypeSchema,
   fieldKindSchema,
   occasionSchema,
+  overlayFontSchema,
   overlayPositionSchema,
   resolutionSchema,
   templateStatusSchema,
@@ -37,7 +38,7 @@ const fieldSchema = new Schema(
 const overlayDefaultsSchema = new Schema(
   {
     lineFields: { type: [String], required: true },
-    font: { type: String, required: true },
+    font: { type: String, enum: overlayFontSchema.options, required: true },
     color: { type: String, required: true },
     position: { type: String, enum: overlayPositionSchema.options, required: true },
     showAt: { type: Number, required: true },

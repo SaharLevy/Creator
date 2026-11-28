@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { characterConsent } from "@creator/shared";
+import { characterConsent, overlayFontSchema, overlayPositionSchema } from "@creator/shared";
 import { jest } from "@jest/globals";
 import { Types } from "mongoose";
 import { Repo as AssetRepo } from "../../src/assets/repo.js";
@@ -199,9 +199,9 @@ async function makeTemplate() {
         type: "ffmpeg",
         overlayDefaults: {
           lineFields: ["name"],
-          font: "playfair",
+          font: overlayFontSchema.enum.playfair,
           color: "#F5E6C8",
-          position: "lower-third",
+          position: overlayPositionSchema.enum["lower-third"],
           showAt: 1,
         },
       },
@@ -458,7 +458,10 @@ describe("render job", () => {
     expect(done?.masterKey).toMatch(/\/master\.mp4$/);
     expect(done?.exportKey).toBe(`projects/${project._id}/export.mp4`);
     expect(done?.posterKey).toBe(`projects/${project._id}/poster.jpg`);
-    expect(done?.overlayConfig).toMatchObject({ font: "playfair", position: "lower-third" });
+    expect(done?.overlayConfig).toMatchObject({
+      font: overlayFontSchema.enum.playfair,
+      position: overlayPositionSchema.enum["lower-third"],
+    });
     expect(done?.overlayConfig).not.toHaveProperty("line1");
 
     const exportPath = join(dir, "check-export.mp4");
@@ -483,7 +486,12 @@ describe("render job", () => {
   });
 
   it("draws the words from fieldValues, placed by the template's lineFields", () => {
-    const style = { font: "playfair", color: "#FFFFFF", position: "centre", showAt: 1 } as const;
+    const style = {
+      font: overlayFontSchema.enum.playfair,
+      color: "#FFFFFF",
+      position: overlayPositionSchema.enum.centre,
+      showAt: 1,
+    } as const;
     const values = new Map([
       ["name", "Noam"],
       ["date", "2026"],

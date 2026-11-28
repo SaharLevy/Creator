@@ -4,6 +4,7 @@ import {
   fieldInputTypeSchema,
   fieldKindSchema,
   occasionSchema,
+  overlayFontSchema,
   overlayPositionSchema,
   resolutionSchema,
   type TemplateStatus,
@@ -61,7 +62,7 @@ function templateFields(slug: string, status: TemplateStatus): NewTemplate {
         type: pipelineStepTypeSchema.enum.ffmpeg,
         overlayDefaults: {
           lineFields: ["name"],
-          font: "playfair",
+          font: overlayFontSchema.enum.playfair,
           color: "#F5E6C8",
           position: overlayPositionSchema.enum["lower-third"],
           showAt: 1,
