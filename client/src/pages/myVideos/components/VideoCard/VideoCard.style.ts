@@ -42,6 +42,8 @@ export const Title = styled("h2")(({ theme }) => ({
   fontWeight: 600,
   color: theme.palette.text.primary,
   overflowWrap: "anywhere",
+  "& a": { color: "inherit", textDecoration: "none" },
+  "& a:hover": { color: theme.palette.primary.main },
 }));
 
 export const Meta = styled("span")(({ theme }) => ({

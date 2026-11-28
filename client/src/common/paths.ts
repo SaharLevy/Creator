@@ -10,7 +10,13 @@ export const paths = {
   newCharacter: "/characters/new",
   template: "/templates/:slug",
   myVideos: "/videos",
+  video: "/videos/:id",
 } as const;
+
+/** One video's own page: watch, share, download, change the words. */
+export function videoPath(projectId: string): string {
+  return paths.video.replace(":id", encodeURIComponent(projectId));
+}
 
 /**
  * The page of one template, for links. With `projectId` it reopens that

@@ -1,5 +1,5 @@
 /**
- * Signed image URLs live an hour. One is reused for a little under the
+ * Signed URLs live an hour. One is reused for a little under the
  * half-hour refresh, so a refresh that fires early still swaps it, and it
  * never expires on screen.
  */
@@ -7,7 +7,7 @@ const KEEP_MS = 25 * 60 * 1000;
 
 /**
  * The first URL each file was signed with, and when. The server signs a new
- * URL on every fetch, so without this every image on a polled page reloads
+ * URL on every fetch, so without this every picture or video on a polled page reloads
  * on each poll.
  */
 const kept = new Map<string, { url: string; at: number }>();
