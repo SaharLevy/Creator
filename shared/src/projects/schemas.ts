@@ -44,10 +44,11 @@ export type FieldValues = z.infer<typeof fieldValuesSchema>;
  * lists.
  *
  * `masterKey`, `exportKey` and `pipelineSnapshot` are absent: the master is
- * never shown, the export is reached through `GET /:id/download`, and the
- * snapshot is a server-side reproducibility record. The poster goes out as
- * a short-lived signed URL, never its storage key, and is null until the
- * first render finishes.
+ * never shown, and the snapshot is a server-side reproducibility record.
+ * The export and its poster go out as short-lived signed URLs, never their
+ * storage keys: `videoUrl` plays on the owner's video page and
+ * `GET /:id/download` saves the file. Both are null until the first render
+ * finishes.
  *
  * `characterIds` order is load-bearing — the prompt refers to `{{face:0}}`,
  * `{{face:1}}` positionally.
@@ -64,6 +65,7 @@ export const projectSchema = z.object({
   fieldValues: fieldValuesSchema,
   overlayConfig: overlayConfigSchema.nullable(),
   posterUrl: z.url().nullable(),
+  videoUrl: z.url().nullable(),
   shareSlug: z.string().min(1),
   status: projectStatusSchema,
   failureCode: failureCodeSchema.nullable(),
