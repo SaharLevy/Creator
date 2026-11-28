@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type OverlayFont, overlayFontSchema } from "@creator/shared";
+import { type OverlayFont, overlayFontSchema, overlayPositionSchema } from "@creator/shared";
 import {
   drawtextFilter,
   fontFileExists,
@@ -44,7 +44,7 @@ const overlay = {
   line2: "Christmas 2026",
   font: overlayFontSchema.enum.playfair,
   color: "#F5E6C8",
-  position: "lower-third" as const,
+  position: overlayPositionSchema.enum["lower-third"],
   showAt: 1,
 };
 
@@ -82,10 +82,9 @@ describe("overlay", () => {
     }
   );
 
-  it("takes a poster frame from the export", async () => {
-    const out = join(dir, "export-playfair.mp4");
+  it("takes a poster frame from a video", async () => {
     const poster = join(dir, "poster.jpg");
-    await posterFrame(out, poster, 2);
+    await posterFrame(join(dir, "master.mp4"), poster, 2);
     expect(existsSync(poster)).toBe(true);
     expect(await probeDimensions(poster)).toEqual({ width: 180, height: 320 });
   });

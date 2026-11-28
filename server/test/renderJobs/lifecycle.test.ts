@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { characterConsent, overlayFontSchema } from "@creator/shared";
+import { characterConsent, overlayFontSchema, overlayPositionSchema } from "@creator/shared";
 import { jest } from "@jest/globals";
 import { Types } from "mongoose";
 import { Repo as AssetRepo } from "../../src/assets/repo.js";
@@ -201,7 +201,7 @@ async function makeTemplate() {
           lineFields: ["name"],
           font: overlayFontSchema.enum.playfair,
           color: "#F5E6C8",
-          position: "lower-third",
+          position: overlayPositionSchema.enum["lower-third"],
           showAt: 1,
         },
       },
@@ -460,7 +460,7 @@ describe("render job", () => {
     expect(done?.posterKey).toBe(`projects/${project._id}/poster.jpg`);
     expect(done?.overlayConfig).toMatchObject({
       font: overlayFontSchema.enum.playfair,
-      position: "lower-third",
+      position: overlayPositionSchema.enum["lower-third"],
     });
     expect(done?.overlayConfig).not.toHaveProperty("line1");
 
@@ -489,7 +489,7 @@ describe("render job", () => {
     const style = {
       font: overlayFontSchema.enum.playfair,
       color: "#FFFFFF",
-      position: "centre",
+      position: overlayPositionSchema.enum.centre,
       showAt: 1,
     } as const;
     const values = new Map([

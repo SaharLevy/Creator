@@ -4,7 +4,7 @@ import { copyFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { characterConsent, overlayFontSchema } from "@creator/shared";
+import { characterConsent, overlayFontSchema, overlayPositionSchema } from "@creator/shared";
 import { jest } from "@jest/globals";
 import { Types } from "mongoose";
 import type { FinalizeJob, RendersJob } from "../../src/config/queues.js";
@@ -26,7 +26,6 @@ let posterFailure: Error | null = null;
 let lastExport: ExportSpec | null = null;
 
 jest.unstable_mockModule("../../src/media/overlay.js", () => ({
-  FONTS: { playfair: "PlayfairDisplay.ttf" },
   renderExport: async (spec: ExportSpec) => {
     if (exportFailure) throw exportFailure;
     lastExport = spec;
@@ -156,7 +155,7 @@ async function makeTemplate() {
           lineFields: ["name"],
           font: overlayFontSchema.enum.playfair,
           color: "#F5E6C8",
-          position: "lower-third",
+          position: overlayPositionSchema.enum["lower-third"],
           showAt: 1,
         },
       },
@@ -262,7 +261,7 @@ describe("re-export", () => {
   const look = {
     font: overlayFontSchema.enum.playfair,
     color: "#FFFFFF",
-    position: "centre",
+    position: overlayPositionSchema.enum.centre,
     showAt: 2,
   } as const;
 

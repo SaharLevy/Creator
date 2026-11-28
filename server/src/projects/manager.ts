@@ -351,8 +351,9 @@ function checkFieldValues(fieldSchema: TemplateField[], fieldValues: FieldValues
 
 /**
  * Refused here so it never reaches FFmpeg: text that would show for under
- * a second. The font needs no check, since `overlayFontSchema` already
- * refused any name without a file. The poster frame is taken
+ * a second. The font needs no check here: zod already refused a name
+ * outside `overlayFontSchema`, and `FONTS` maps every member to a file. The
+ * poster frame is taken
  * at most a second after `showAt`, so this also keeps the text on the
  * poster the share card uses.
  */

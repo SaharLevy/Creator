@@ -51,12 +51,14 @@ export interface ExportSpec {
  * interpreted. Two lines stacked at the chosen third of the frame, shown
  * from `showAt` via `enable='gte(t,N)'`. Sizes are fractions of frame
  * height so one config lands the same on 720p and 1080p. The font is
- * checked again although its type says it can't miss: a document saved
- * before the Mongoose enum existed could still name any path.
+ * checked again although its type says it can't miss: repo updates skip
+ * Mongoose validators, so a stored document could still name any path.
  */
 export function drawtextFilter(overlay: OverlaySpec, textFiles: [string, string]): string {
+  if (!Object.hasOwn(FONTS, overlay.font)) {
+    throw new Error(`Unknown overlay font "${overlay.font}".`);
+  }
   const file = FONTS[overlay.font];
-  if (file === undefined) throw new Error(`Unknown overlay font "${overlay.font}".`);
   if (!overlayConfigSchema.shape.color.safeParse(overlay.color).success) {
     throw new Error(`Bad overlay colour "${overlay.color}".`);
   }

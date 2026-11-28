@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { characterConsent, overlayFontSchema } from "@creator/shared";
+import { characterConsent, overlayFontSchema, overlayPositionSchema } from "@creator/shared";
 import { jest } from "@jest/globals";
 import { Types } from "mongoose";
 import { Repo as AssetRepo } from "../../src/assets/repo.js";
@@ -102,7 +102,7 @@ async function makeTemplate() {
           lineFields: ["name"],
           font: overlayFontSchema.enum.playfair,
           color: "#F5E6C8",
-          position: "lower-third",
+          position: overlayPositionSchema.enum["lower-third"],
           showAt: 1,
         },
       },
@@ -268,7 +268,7 @@ describe("updateOverlay", () => {
   const look = {
     font: overlayFontSchema.enum.playfair,
     color: "#FFFFFF",
-    position: "centre",
+    position: overlayPositionSchema.enum.centre,
     showAt: 2,
   } as const;
 
