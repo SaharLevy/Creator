@@ -234,6 +234,7 @@
     "download": "Download",
     "shareNote": "Anyone with the link can watch. It stays the same when you change the words.",
     "notMade": "This video isn't made yet. Finish it from My videos.",
-    "notFound": "There is no video at this address."
+    "notFound": "There is no video at this address.",
+    "firstMaking": "Your video is being made. It shows here when it is ready, in a few minutes."
   }
 }

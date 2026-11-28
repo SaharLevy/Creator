@@ -33,7 +33,7 @@ test("a video opens on its own page and shows the new file once a change lands",
     userId: "6ac66f1a11811656bac1e101",
     templateId: template._id,
     templateVersion: template.version,
-    characterIds: [],
+    characterIds: ["6ac66f1a11811656bac1c101"],
     fieldValues: { name: "Dana" },
     overlayConfig: null,
     posterUrl: `${API}/e2e/poster.jpg`,
@@ -44,8 +44,14 @@ test("a video opens on its own page and shows the new file once a change lands",
     createdAt: NOW,
     updatedAt: NOW,
   };
-  const ready = { ...rendering, status: "ready", videoUrl: `${API}/e2e/new.mp4`, updatedAt: LATER };
+  const ready = {
+    ...rendering,
+    status: "complete",
+    videoUrl: `${API}/e2e/new.mp4`,
+    updatedAt: LATER,
+  };
   let landed = false;
+  let balanceReads = 0;
 
   await register(page);
   await page.route(/\/api\/projects\?/, (r) => r.fulfill(json([rendering])));
@@ -54,9 +60,12 @@ test("a video opens on its own page and shows the new file once a change lands",
     landed = true;
     return r.fulfill(json(body));
   });
+  page.on("request", (req) => {
+    if (landed && req.url().endsWith("/api/auth/me")) balanceReads++;
+  });
 
   await page.goto("/videos");
-  await page.getByRole("link", { name: template.title }).click();
+  await page.getByRole("link", { name: template.title, exact: true }).click();
   await expect(page).toHaveURL(`/videos/${PROJECT_ID}`);
   await expect(page.getByText("Making your change")).toBeVisible();
   await expect(page.locator("video")).toHaveCount(0);
@@ -66,7 +75,7 @@ test("a video opens on its own page and shows the new file once a change lands",
     new RegExp(`/api/projects/${PROJECT_ID}/download$`)
   );
 
-  const balance = page.waitForRequest((req) => req.url().endsWith("/api/auth/me"));
+  const before = balanceReads;
   await expect(page.locator("video")).toHaveAttribute("src", ready.videoUrl, { timeout: 10_000 });
-  await balance;
+  await expect.poll(() => balanceReads).toBeGreaterThan(before);
 });

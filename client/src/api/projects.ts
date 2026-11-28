@@ -25,7 +25,7 @@ const STATUS_RETRY_MS = 10 * 1000;
 /** The My videos list, while any video on it is being made. */
 const LIST_POLL_MS = 5 * 1000;
 
-/** Poster URLs are signed for an hour; refetching every half hour swaps them first. */
+/** Poster and video URLs are signed for an hour; refetching every half hour swaps them first. */
 const REFRESH_MS = 30 * 60 * 1000;
 
 /**

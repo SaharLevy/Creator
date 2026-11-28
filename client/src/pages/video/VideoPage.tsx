@@ -12,6 +12,7 @@ import { copyShareLink } from "../../common/copyShareLink";
 import { errorKey } from "../../common/errorKey";
 import { paths } from "../../common/paths";
 import { timeAgo } from "../../common/timeAgo";
+import { Player } from "./components/Player/Player";
 import {
   Columns,
   Main,
@@ -26,11 +27,12 @@ import {
 
 /**
  * One finished video: watch it, send its link, download it. While a change
- * to it is being made the player gives way to the poster, because the new
- * file replaces the old one under the same name and a player halfway
- * through would read a mix of both. The player is keyed by its URL, so the
- * new video loads on its own once the change lands. A project with no
- * video yet is made on its template page, reached from My videos.
+ * to it is being made the player and the download give way, because the
+ * new file replaces the old one under the same name and a reader halfway
+ * through would get a mix of both. The player is keyed by `updatedAt`, so
+ * the new video loads on its own once the change lands. A first render
+ * still running turns into the player when it finishes; a project with no
+ * video and nothing running is made on its template page, from My videos.
  */
 export function VideoPage() {
   const { t, i18n } = useTranslation();
@@ -51,6 +53,16 @@ export function VideoPage() {
     return (
       <Page>
         <CircularProgress />
+      </Page>
+    );
+  }
+  const changing = project.status === projectStatusSchema.enum.rendering;
+  if (!project.videoUrl && changing) {
+    return (
+      <Page>
+        <Alert severity="info" role="status">
+          {t("video.firstMaking")}
+        </Alert>
       </Page>
     );
   }
@@ -75,7 +87,6 @@ export function VideoPage() {
     templates.data?.find((tpl) => tpl._id === project.templateId)?.title ?? t("myVideos.untitled");
   const label = characters.data?.find((c) => c._id === project.characterIds[0])?.label;
   const when = timeAgo(project.createdAt, i18n.language);
-  const changing = project.status === projectStatusSchema.enum.rendering;
   const shareUrl = shareHref(project.shareSlug);
 
   return (
@@ -86,20 +97,16 @@ export function VideoPage() {
             {changing ? (
               <>
                 {project.posterUrl && <img src={project.posterUrl} alt="" />}
-                <Making>
+                <Making role="status">
                   <CircularProgress size={32} color="inherit" />
                   <span>{t("video.changing")}</span>
                 </Making>
               </>
             ) : (
-              // biome-ignore lint/a11y/useMediaCaption: a render has no caption file to offer yet
-              <video
-                key={project.videoUrl}
+              <Player
+                key={`${project._id}:${project.updatedAt}`}
                 src={project.videoUrl}
-                poster={project.posterUrl ?? undefined}
-                controls
-                playsInline
-                preload="metadata"
+                poster={project.posterUrl}
               />
             )}
           </Screen>
@@ -123,7 +130,13 @@ export function VideoPage() {
             <Button variant="contained" onClick={() => copyShareLink(project.shareSlug)}>
               {t("video.copy")}
             </Button>
-            <Button variant="outlined" color="inherit" component="a" href={downloadHref(id)}>
+            <Button
+              variant="outlined"
+              color="inherit"
+              component="a"
+              href={downloadHref(id)}
+              disabled={changing}
+            >
               {t("video.download")}
             </Button>
           </ShareRow>
