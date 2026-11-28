@@ -9,11 +9,14 @@ import {
   renderJobStatusResponseSchema,
   renderJobStatusSchema,
 } from "@creator/shared";
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { request } from "../common/api";
 
 /** A render takes minutes, so its status is checked this often while it runs. */
 const STATUS_POLL_MS = 3 * 1000;
+
+/** After a failed status fetch (a network blip), it is tried again this often. */
+const STATUS_RETRY_MS = 10 * 1000;
 
 /** Free: a draft holds the answers. Nothing is charged until `requestRender`. */
 export function create(body: CreateProjectBody): Promise<Project> {
@@ -49,16 +52,15 @@ export function isFinished(status: RenderJobStatus): boolean {
   );
 }
 
-/** The newest render of a project, polled until it finishes or fails to load. `null` polls nothing. */
+/** The newest render of a project, polled until it finishes; a failed fetch is retried more slowly. `null` polls nothing. */
 export function useRenderStatus(id: ObjectIdString | null) {
   return useQuery({
     queryKey: ["projects", id, "status"],
-    queryFn: () => findStatus(id as ObjectIdString),
-    enabled: id !== null,
+    queryFn: id === null ? skipToken : () => findStatus(id),
     refetchInterval: (query) => {
       const { data, status } = query.state;
-      if (status === "error" || (data && isFinished(data.status))) return false;
-      return STATUS_POLL_MS;
+      if (data && isFinished(data.status)) return false;
+      return status === "error" ? STATUS_RETRY_MS : STATUS_POLL_MS;
     },
   });
 }

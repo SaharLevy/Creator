@@ -34,7 +34,8 @@ import {
  * ready character is picked until the user picks another; a picked one
  * that stops being ready leaves nothing picked rather than switching to
  * someone else. Once a render starts the button gives way to its
- * progress, so a closed dialog never invites a second paid click.
+ * progress, so a closed dialog never invites a second paid click. An
+ * optional field left empty is left out, not sent as "".
  */
 export function MakeVideo({ template }: { template: Template }) {
   const { t } = useTranslation();
@@ -61,7 +62,9 @@ export function MakeVideo({ template }: { template: Template }) {
     event.preventDefault();
     if (!canSubmit || started) return;
     const fieldValues = Object.fromEntries(
-      template.fieldSchema.map((f) => [f.key, values[f.key]?.trim() ?? ""])
+      template.fieldSchema
+        .map((f) => [f.key, values[f.key]?.trim() ?? ""])
+        .filter(([, value]) => value !== "")
     );
     make.mutate({ characterId: picked._id, fieldValues }, { onSuccess: () => setWatching(true) });
   }

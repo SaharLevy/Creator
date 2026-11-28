@@ -8,7 +8,11 @@ import { paths } from "../../common/paths";
 import { MakeVideo } from "./components/MakeVideo/MakeVideo";
 import { Back, Main } from "./TemplatePage.style";
 
-/** The template's sample, its title, and the form that makes the user's own. */
+/**
+ * The template's sample, its title, and the form that makes the user's own.
+ * The form is keyed by template, so its draft never carries to another one.
+ * A failed background refetch keeps the page it already has.
+ */
 export function TemplatePage() {
   const { t } = useTranslation();
   const { slug = "" } = useParams();
@@ -20,8 +24,10 @@ export function TemplatePage() {
       <Main>
         <Back to={paths.home}>{t("makeVideo.back")}</Back>
         {template.isPending && <CircularProgress />}
-        {template.error && <Alert severity="error">{t(errorKey(template.error))}</Alert>}
-        {template.data && <MakeVideo template={template.data} />}
+        {template.error && !template.data && (
+          <Alert severity="error">{t(errorKey(template.error))}</Alert>
+        )}
+        {template.data && <MakeVideo key={template.data._id} template={template.data} />}
       </Main>
     </>
   );
