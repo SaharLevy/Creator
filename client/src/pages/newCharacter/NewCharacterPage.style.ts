@@ -45,7 +45,7 @@ export const Form = styled("form")(({ theme }) => ({
   display: "flex",
   flexDirection: "column",
   gap: theme.spacing(4.5),
-  "& fieldset": {
+  "& > fieldset": {
     margin: 0,
     padding: 0,
     border: 0,
@@ -54,7 +54,7 @@ export const Form = styled("form")(({ theme }) => ({
     flexDirection: "column",
     gap: theme.spacing(1.75),
   },
-  "& legend": { padding: 0, fontSize: 15, fontWeight: 600 },
+  "& > fieldset > legend": { padding: 0, fontSize: 15, fontWeight: 600 },
 }));
 
 /** The usable count turns green at the minimum, so "enough" reads at a glance. */

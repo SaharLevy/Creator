@@ -32,6 +32,20 @@ export async function findFeatured(): Promise<Template | null> {
   }
 }
 
+/** A live template; a draft or retired one answers `template_not_found`. */
+export function findLiveBySlug(slug: string): Promise<Template> {
+  return request(`/api/templates/${encodeURIComponent(slug)}`, templateSchema);
+}
+
+export function useTemplate(slug: string) {
+  return useQuery({
+    queryKey: ["templates", "slug", slug],
+    queryFn: () => findLiveBySlug(slug),
+    staleTime: REFRESH_MS,
+    refetchInterval: REFRESH_MS,
+  });
+}
+
 export function useLiveTemplates() {
   return useQuery({
     queryKey: ["templates", "live"],

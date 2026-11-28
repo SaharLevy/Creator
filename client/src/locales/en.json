@@ -126,6 +126,41 @@
       "private": "Only you can see your photos and characters."
     }
   },
+  "makeVideo": {
+    "back": "Browse",
+    "meta": "{{seconds}} seconds · {{occasions}}",
+    "who": "Who is in it",
+    "whoHint": "They replace the person in the sample. Everything else stays the same.",
+    "noCharacters": "Make a character first",
+    "noCharactersHint": "A character is made once from 3 to 10 photos, then you can put them in any template. It takes about a minute.",
+    "makeCharacter": "Make a character",
+    "words": "The words",
+    "kind": {
+      "overlay": "On top of the video · free to change later",
+      "diegetic": "Painted into the scene"
+    },
+    "length": "{{length}} / {{max}}",
+    "diegeticHint": "Check the spelling: changing this later costs a new video. {{length}} / {{max}}",
+    "submit_one": "Make my video · {{count}} credit",
+    "submit_other": "Make my video · {{count}} credits",
+    "balance_one": "You have {{count}} credit. If it doesn't finish, the credits come back.",
+    "balance_other": "You have {{count}} credits. If it doesn't finish, the credits come back.",
+    "short_one": "This video costs {{count}} credit. You have {{balance}}.",
+    "short_other": "This video costs {{count}} credits. You have {{balance}}.",
+    "progress": "See progress",
+    "making": {
+      "title": "Making your video",
+      "done": "Your video is ready",
+      "queued": "In the queue",
+      "processing": "Putting {{label}} in the scene",
+      "held": "The credits are held for this video. If it doesn't finish, they come back.",
+      "closeable": "This takes a few minutes. You can close this and keep browsing; the video doesn't need this page open.",
+      "failed": "Something went wrong on our side. Your credits came back.",
+      "turnedDown": "This video was turned down by the safety check. Your credits came back.",
+      "browse": "Keep browsing",
+      "back": "Back to the form"
+    }
+  },
   "occasions": {
     "christmas": "Christmas",
     "birthday": "Birthdays",
@@ -142,7 +177,13 @@
     "rate_limited": "Too many attempts. Wait a few minutes and try again.",
     "validation_failed": "Check your email and password and try again.",
     "sheet_in_progress": "This character is already being made.",
-    "insufficient_credits": "Not enough credits for a new sheet.",
+    "insufficient_credits": "Not enough credits for this.",
+    "template_not_found": "This template isn't available.",
+    "character_not_ready": "This character isn't ready yet. Wait for its sheet, or pick another.",
+    "field_required": "Fill in every field.",
+    "field_too_long": "One of the fields is too long.",
+    "project_not_found": "This video no longer exists.",
+    "render_job_not_found": "We can't find this video's progress. Check again in a moment.",
     "not_enough_photos": "Too few of these photos can be used now. Choose other photos.",
     "character_not_found": "This character no longer exists.",
     "character_has_sheet": "This character already has a sheet. Make a new character to use other photos.",

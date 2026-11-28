@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { canChoosePhotos, useRegenerateSheet } from "../../../../api/characters";
 import { errorKey } from "../../../../common/errorKey";
 import { paths } from "../../../../common/paths";
-import { Silhouette } from "../Silhouette/Silhouette";
+import { Silhouette } from "../../../../common/Silhouette/Silhouette";
 import { StatusIcon } from "../StatusIcon/StatusIcon";
 import { Card, Label, Making, Picture, Status } from "./CharacterCard.style";
 

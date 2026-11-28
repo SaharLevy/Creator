@@ -1,16 +1,19 @@
 import { alpha, keyframes, styled } from "@mui/material/styles";
+import { Link } from "react-router";
 
 const popIn = keyframes({
   from: { opacity: 0, transform: "scale(0.88)" },
   to: { opacity: 1, transform: "scale(1)" },
 });
 
-export const Card = styled("div")(({ theme }) => ({
+export const Card = styled(Link)(({ theme }) => ({
   position: "relative",
   display: "flex",
   flexDirection: "column",
   gap: theme.spacing(0.5),
-  cursor: "pointer",
+  color: "inherit",
+  textDecoration: "none",
+  "&:focus-visible": { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 4 },
 }));
 
 export const Poster = styled("div")(({ theme }) => ({
