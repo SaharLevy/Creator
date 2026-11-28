@@ -8,12 +8,12 @@ import {
 import { Button, CircularProgress, IconButton, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { toast } from "sonner";
-import { downloadHref, shareHref } from "../../../../api/projects";
-import { templatePath } from "../../../../common/paths";
+import { downloadHref } from "../../../../api/projects";
+import { copyShareLink } from "../../../../common/copyShareLink";
+import { templatePath, videoPath } from "../../../../common/paths";
 import { Silhouette } from "../../../../common/Silhouette/Silhouette";
 import { StatusMark } from "../../../../common/StatusMark/StatusMark";
-import { timeAgo } from "../../timeAgo";
+import { timeAgo } from "../../../../common/timeAgo";
 import { Actions, Card, Making, Meta, Picture, Status, Title } from "./VideoCard.style";
 
 const MARKS: Record<ProjectStatus, string> = {
@@ -24,7 +24,8 @@ const MARKS: Record<ProjectStatus, string> = {
 };
 
 /**
- * One video and where it stands. A project with a poster has a video, and
+ * One video and where it stands. A project with a poster has a video, opens
+ * on its own page from the picture or the title, and
  * keeps it through a re-render or redraw that is running or failed, so its
  * share link and download stay. One without a video that failed or was
  * never made reopens on its template page to be made, as the same project.
@@ -47,29 +48,29 @@ export function VideoCard({
   const when = timeAgo(project.createdAt, i18n.language);
   const canMake = !hasVideo && status !== projectStatusSchema.enum.rendering;
 
-  async function copyLink() {
-    const url = shareHref(project.shareSlug);
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success(t("myVideos.copied"));
-    } catch {
-      toast.error(t("myVideos.copyFailed", { url }));
-    }
-  }
+  const picture = (
+    <Picture dim={status === projectStatusSchema.enum.draft}>
+      {project.posterUrl ? <img src={project.posterUrl} alt="" loading="lazy" /> : <Silhouette />}
+      {status === projectStatusSchema.enum.rendering && (
+        <Making>
+          <CircularProgress size={32} color="inherit" />
+          <span>{t("myVideos.making")}</span>
+        </Making>
+      )}
+    </Picture>
+  );
 
   return (
     <Card>
-      <Picture dim={status === projectStatusSchema.enum.draft}>
-        {project.posterUrl ? <img src={project.posterUrl} alt="" loading="lazy" /> : <Silhouette />}
-        {status === projectStatusSchema.enum.rendering && (
-          <Making>
-            <CircularProgress size={32} color="inherit" />
-            <span>{t("myVideos.making")}</span>
-          </Making>
-        )}
-      </Picture>
+      {hasVideo ? (
+        <Link to={videoPath(project._id)} tabIndex={-1} aria-hidden="true">
+          {picture}
+        </Link>
+      ) : (
+        picture
+      )}
       <div>
-        <Title>{title}</Title>
+        <Title>{hasVideo ? <Link to={videoPath(project._id)}>{title}</Link> : title}</Title>
         <Meta>{label ? t("myVideos.with", { label, when }) : when}</Meta>
       </div>
       <Status status={status}>
@@ -84,7 +85,12 @@ export function VideoCard({
         )}
       {hasVideo && (
         <Actions>
-          <Button variant="contained" color="inherit" size="small" onClick={copyLink}>
+          <Button
+            variant="contained"
+            color="inherit"
+            size="small"
+            onClick={() => copyShareLink(project.shareSlug)}
+          >
             {t("myVideos.copy")}
           </Button>
           <IconButton

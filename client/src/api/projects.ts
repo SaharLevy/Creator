@@ -11,7 +11,7 @@ import {
   renderJobStatusResponseSchema,
   renderJobStatusSchema,
 } from "@creator/shared";
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiHref, request } from "../common/api";
 import { keepSignedUrl } from "../common/keepSignedUrl";
 import { meQueryKey } from "./users";
@@ -25,7 +25,7 @@ const STATUS_RETRY_MS = 10 * 1000;
 /** The My videos list, while any video on it is being made. */
 const LIST_POLL_MS = 5 * 1000;
 
-/** Poster URLs are signed for an hour; refetching every half hour swaps them first. */
+/** Poster and video URLs are signed for an hour; refetching every half hour swaps them first. */
 const REFRESH_MS = 30 * 60 * 1000;
 
 /**
@@ -72,12 +72,8 @@ export function useProjects() {
     queryFn: async () => {
       const before = queryClient.getQueryData<Project[]>(listQueryKey) ?? [];
       const after = await listByUser();
-      if (leftRendering(before, after)) {
-        const refetchMe = () => queryClient.invalidateQueries({ queryKey: meQueryKey });
-        refetchMe();
-        window.setTimeout(refetchMe, REFUND_SETTLE_MS);
-      }
-      return after.map(keepPosterUrl);
+      if (leftRendering(before, after)) refetchBalance(queryClient);
+      return after.map(keepUrls);
     },
     refetchInterval: (query) =>
       query.state.data?.some((p) => p.status === projectStatusSchema.enum.rendering)
@@ -102,11 +98,53 @@ export function useProject(id: ObjectIdString | null) {
   });
 }
 
-/** A new poster comes with a new `updatedAt`, so the pair names one file. */
-function keepPosterUrl(project: Project): Project {
-  if (!project.posterUrl) return project;
-  const posterUrl = keepSignedUrl(`${project._id}:${project.updatedAt}`, project.posterUrl);
-  return { ...project, posterUrl };
+export function videoQueryKey(id: ObjectIdString | null) {
+  return ["projects", id, "video"];
+}
+
+/**
+ * One video, for its own page. Polled while a change to it is being made,
+ * so the page shows the new video on its own; otherwise refetched every
+ * half hour, before its signed URLs expire. When it stops being made the
+ * server may have refunded it, so the balance is fetched again. `null`
+ * fetches nothing.
+ */
+export function useVideo(id: ObjectIdString | null) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: videoQueryKey(id),
+    queryFn:
+      id === null
+        ? skipToken
+        : async () => {
+            const before = queryClient.getQueryData<Project>(videoQueryKey(id));
+            const after = await findById(id);
+            if (before && leftRendering([before], [after])) refetchBalance(queryClient);
+            return keepUrls(after);
+          },
+    refetchInterval: (query) =>
+      query.state.data?.status === projectStatusSchema.enum.rendering ? STATUS_POLL_MS : REFRESH_MS,
+  });
+}
+
+/** Read now, then again once a refund has had time to land. */
+function refetchBalance(queryClient: QueryClient) {
+  const refetchMe = () => queryClient.invalidateQueries({ queryKey: meQueryKey });
+  refetchMe();
+  window.setTimeout(refetchMe, REFUND_SETTLE_MS);
+}
+
+/**
+ * A new poster or export comes with a new `updatedAt`, so the pair names
+ * one file. Kept, a playing video's `src` doesn't change on every poll.
+ */
+function keepUrls(project: Project): Project {
+  const file = `${project._id}:${project.updatedAt}`;
+  return {
+    ...project,
+    posterUrl: project.posterUrl && keepSignedUrl(`${file}:poster`, project.posterUrl),
+    videoUrl: project.videoUrl && keepSignedUrl(`${file}:video`, project.videoUrl),
+  };
 }
 
 function leftRendering(before: Project[], after: Project[]): boolean {

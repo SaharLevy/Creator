@@ -5,10 +5,11 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { useProject } from "../../api/projects";
 import { useTemplate } from "../../api/templates";
 import { AppHeader } from "../../common/AppHeader/AppHeader";
+import { BackLink } from "../../common/BackLink/BackLink.style";
 import { errorKey } from "../../common/errorKey";
 import { paths } from "../../common/paths";
 import { MakeVideo } from "./components/MakeVideo/MakeVideo";
-import { Back, Main } from "./TemplatePage.style";
+import { Main } from "./TemplatePage.style";
 
 /**
  * The template's sample, its title, and the form that makes the user's own.
@@ -40,7 +41,7 @@ export function TemplatePage() {
     <>
       <AppHeader />
       <Main>
-        <Back to={paths.home}>{t("makeVideo.back")}</Back>
+        <BackLink to={paths.home}>{t("makeVideo.back")}</BackLink>
         {(template.isPending || waiting) && <CircularProgress />}
         {template.error && !template.data && (
           <Alert severity="error">{t(errorKey(template.error))}</Alert>

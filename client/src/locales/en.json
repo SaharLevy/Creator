@@ -223,5 +223,18 @@
     "character_has_sheet": "This character already has a sheet. Make a new character to use other photos.",
     "consent_outdated": "The consent text has changed. Reload the page and accept it again.",
     "asset_not_found": "One of these photos is gone. Remove it and add it again."
+  },
+  "video": {
+    "back": "My videos",
+    "yours": "Your video",
+    "changing": "Making your change. The new video shows here when it is ready.",
+    "send": "Send it",
+    "shareLink": "Share link",
+    "copy": "Copy link",
+    "download": "Download",
+    "shareNote": "Anyone with the link can watch. It stays the same when you change the words.",
+    "notMade": "This video isn't made yet. Finish it from My videos.",
+    "notFound": "There is no video at this address.",
+    "firstMaking": "Your video is being made. It shows here when it is ready, in a few minutes."
   }
 }
