@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { characterConsent, characterStatusSchema } from "@creator/shared";
+import { characterConsent, characterStatusSchema, moderationStatusSchema } from "@creator/shared";
 import { Types } from "mongoose";
+import { Asset } from "../../src/assets/model.js";
 import { Repo as AssetRepo } from "../../src/assets/repo.js";
 import { Manager } from "../../src/characters/manager.js";
 import { Character } from "../../src/characters/model.js";
@@ -136,6 +137,19 @@ describe("create", () => {
       consentVersion: characterConsent.version,
     });
     expect(character.assetIds).toHaveLength(3);
+  });
+
+  it("sends only photos with moderation ok and quality not failed to the sheet", async () => {
+    const good = await makePhotos(userId);
+    const [blocked, badQuality] = await makePhotos(userId, 2, "x");
+    await AssetRepo.setModeration(blocked, moderationStatusSchema.enum.blocked);
+    await Asset.updateOne({ _id: badQuality }, { qualityPassed: false });
+    const { character } = await Manager.create(userId, {
+      label: "Me",
+      assetIds: [...good, blocked, badQuality] as Types.ObjectId[],
+      consentVersion: characterConsent.version,
+    });
+    expect(character.assetIds).toEqual(good);
   });
 
   it("rejects another user's photo with asset_not_found", async () => {

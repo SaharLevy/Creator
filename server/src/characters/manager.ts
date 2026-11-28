@@ -2,9 +2,9 @@ import {
   characterConsent,
   characterStatusSchema,
   errorCodeSchema,
+  isUsablePhoto,
   ledgerReasonSchema,
   MIN_USABLE_PHOTOS,
-  moderationStatusSchema,
   SHEET_COST_CREDITS,
 } from "@creator/shared";
 import type { Types } from "mongoose";
@@ -235,9 +235,7 @@ function currentConsent(consentVersion: string): CharacterData["consent"] {
 }
 
 function usablePhotos(assets: AssetDoc[]): AssetDoc[] {
-  const usable = assets.filter(
-    (a) => a.moderation === moderationStatusSchema.enum.ok && a.qualityPassed !== false
-  );
+  const usable = assets.filter(isUsablePhoto);
   if (usable.length < MIN_USABLE_PHOTOS) {
     throw new BadRequestError(errorCodeSchema.enum.not_enough_photos, [
       `assetIds: ${usable.length} of ${MIN_USABLE_PHOTOS} needed photos passed checks`,
