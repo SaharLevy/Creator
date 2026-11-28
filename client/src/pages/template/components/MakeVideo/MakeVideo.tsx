@@ -4,6 +4,7 @@ import {
   fieldInputTypeSchema,
   fieldKindSchema,
   type ObjectIdString,
+  type Project,
   type Template,
 } from "@creator/shared";
 import { Alert, Button, CircularProgress, TextField, Typography } from "@mui/material";
@@ -36,15 +37,16 @@ import {
  * that stops being ready leaves nothing picked rather than switching to
  * someone else. Once a render starts the button gives way to its
  * progress, so a closed dialog never invites a second paid click. An
- * optional field left empty is left out, not sent as "".
+ * optional field left empty is left out, not sent as "". A `resume`
+ * project starts the form with its character and answers.
  */
-export function MakeVideo({ template }: { template: Template }) {
+export function MakeVideo({ template, resume }: { template: Template; resume: Project | null }) {
   const { t } = useTranslation();
   const characters = useCharacters();
   const me = useMe();
-  const make = useMakeVideo(template._id);
-  const [chosen, setChosen] = useState<ObjectIdString | null>(null);
-  const [values, setValues] = useState<FieldValues>({});
+  const make = useMakeVideo(template._id, resume);
+  const [chosen, setChosen] = useState<ObjectIdString | null>(resume?.characterIds[0] ?? null);
+  const [values, setValues] = useState<FieldValues>(resume?.fieldValues ?? {});
   const [watching, setWatching] = useState(false);
 
   const ready = (characters.data ?? []).filter(

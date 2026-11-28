@@ -2,6 +2,7 @@ import {
   errorCodeSchema,
   type FieldValues,
   type ObjectIdString,
+  type Project,
   type RenderJobStatusResponse,
   renderJobStatusSchema,
 } from "@creator/shared";
@@ -28,11 +29,15 @@ export type Started = { projectId: ObjectIdString; pastJobId: ObjectIdString | n
  * A reused project is checked for a live job first: a render whose every
  * answer was lost may have finished since, and the server would charge for
  * it again. A second submit in the same tick joins the one in flight, held
- * in a ref because `isPending` has not turned true yet.
+ * in a ref because `isPending` has not turned true yet. A `resume` project
+ * from My videos is that reused project from the start.
  */
-export function useMakeVideo(templateId: ObjectIdString) {
+export function useMakeVideo(templateId: ObjectIdString, resume: Project | null = null) {
   const queryClient = useQueryClient();
-  const draft = useRef<Draft | null>(null);
+  const resumeCharacter = resume?.characterIds[0];
+  const draft = useRef<Draft | null>(
+    resume && resumeCharacter ? { projectId: resume._id, characterId: resumeCharacter } : null
+  );
   const inFlight = useRef<Promise<Started> | null>(null);
 
   async function start(characterId: ObjectIdString, fieldValues: FieldValues): Promise<Started> {

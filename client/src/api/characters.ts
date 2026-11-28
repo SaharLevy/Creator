@@ -9,6 +9,7 @@ import {
 } from "@creator/shared";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "../common/api";
+import { keepSignedUrl } from "../common/keepSignedUrl";
 import { meQueryKey } from "./users";
 
 /** The `/api/characters` routes. Every query of the list shares this key. */
@@ -118,24 +119,16 @@ export function canChoosePhotos(character: Character): boolean {
   return stuck && !character.faceUrl;
 }
 
-/**
- * The first URL each face was signed with, and when. The server signs a new
- * URL on every fetch, so without this every image reloads on each 5-second
- * poll. A face is the same file for one character and generation.
- */
-const faceUrls = new Map<string, { url: string; at: number }>();
-
-/** Reuses a face's earlier URL while it is under half its hour-long life. */
+/** A face is the same file for one character and generation, so its first URL is reused. */
 function keepFaceUrls(characters: Character[]): Character[] {
-  const now = Date.now();
-  return characters.map((character) => {
-    if (!character.faceUrl) return character;
-    const key = `${character._id}:${character.generation}`;
-    const kept = faceUrls.get(key);
-    if (kept && now - kept.at < REFRESH_MS) return { ...character, faceUrl: kept.url };
-    faceUrls.set(key, { url: character.faceUrl, at: now });
-    return character;
-  });
+  return characters.map((character) =>
+    character.faceUrl
+      ? {
+          ...character,
+          faceUrl: keepSignedUrl(`${character._id}:${character.generation}`, character.faceUrl),
+        }
+      : character
+  );
 }
 
 /** Whether a character that was pending before this fetch no longer is. */

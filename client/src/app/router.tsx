@@ -3,6 +3,7 @@ import { paths } from "../common/paths";
 import { CharactersPage } from "../pages/characters/CharactersPage";
 import { HomePage } from "../pages/home/HomePage";
 import { LoginPage } from "../pages/login/LoginPage";
+import { MyVideosPage } from "../pages/myVideos/MyVideosPage";
 import { NewCharacterPage } from "../pages/newCharacter/NewCharacterPage";
 import { RegisterPage } from "../pages/register/RegisterPage";
 import { TemplatePage } from "../pages/template/TemplatePage";
@@ -24,6 +25,7 @@ export const router = createBrowserRouter([
       { path: paths.characters, element: <CharactersPage /> },
       { path: paths.newCharacter, element: <NewCharacterPage /> },
       { path: paths.template, element: <TemplatePage /> },
+      { path: paths.myVideos, element: <MyVideosPage /> },
     ],
   },
   { path: "*", element: <Navigate to={paths.home} replace /> },

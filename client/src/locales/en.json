@@ -22,6 +22,7 @@
     "nav": "Main",
     "browse": "Browse",
     "characters": "Characters",
+    "myVideos": "My videos",
     "credits_one": "{{count}} credit",
     "credits_other": "{{count}} credits"
   },
@@ -149,6 +150,8 @@
     "short_one": "This video costs {{count}} credit. You have {{balance}}.",
     "short_other": "This video costs {{count}} credits. You have {{balance}}.",
     "progress": "See progress",
+    "cannotResume": "This video can't be made from here any more. It may be ready or already being made.",
+    "myVideos": "My videos",
     "making": {
       "title": "Making your video",
       "done": "Your video is ready",
@@ -160,6 +163,36 @@
       "turnedDown": "This video was turned down by the safety check. Your credits came back.",
       "browse": "Keep browsing",
       "back": "Back to the form"
+    }
+  },
+  "myVideos": {
+    "title": "My videos",
+    "intro": "Every video you have made. Share links never change, even when you edit the words.",
+    "untitled": "Video",
+    "with": "With {{label}} · {{when}}",
+    "making": "A few minutes",
+    "status": {
+      "complete": "Ready",
+      "rendering": "Making it",
+      "failed": "Did not finish",
+      "draft": "Not made yet"
+    },
+    "note": {
+      "rendering": "You can leave this page. It keeps going without you.",
+      "failed": "Something went wrong on our side. Your credits came back.",
+      "turnedDown": "This video was turned down by the safety check. Your credits came back.",
+      "kept": "The last change did not finish. Your video is as it was."
+    },
+    "copy": "Copy share link",
+    "copied": "Share link copied",
+    "copyFailed": "Couldn't copy the link. It is {{url}}",
+    "download": "Download {{title}}",
+    "tryAgain": "Try again",
+    "finish": "Finish and make it",
+    "empty": {
+      "title": "No videos yet",
+      "body": "Pick a template, put someone in it, and it shows up here with a link you can send.",
+      "cta": "Browse templates"
     }
   },
   "occasions": {
