@@ -497,7 +497,7 @@ describe("POST /api/projects", () => {
 });
 
 describe("GET /api/projects/:id", () => {
-  it("answers 200 with posterUrl null before the first render", async () => {
+  it("answers 200 with posterUrl and videoUrl null before the first render", async () => {
     const { user, cookie } = await signedIn();
     const project = await makeProject(user._id);
     const res = await findById(cookie, project._id.toHexString());
@@ -505,21 +505,24 @@ describe("GET /api/projects/:id", () => {
     expect(projectSchema.parse(res.body)).toMatchObject({
       _id: project._id.toHexString(),
       posterUrl: null,
+      videoUrl: null,
     });
   });
 
-  it("answers with a posterUrl the dev file route serves once the render finished", async () => {
+  it("answers with poster and video URLs the dev file route serves once the render finished", async () => {
     const { user, cookie } = await signedIn();
     const project = await makeProject(user._id);
     await finishRender(cookie, project);
     const res = await findById(cookie, project._id.toHexString());
     expect(res.status).toBe(200);
-    const { posterUrl, status: projectStatus } = projectSchema.parse(res.body);
+    const { posterUrl, videoUrl, status: projectStatus } = projectSchema.parse(res.body);
     expect(projectStatus).toBe(projectStatusSchema.enum.complete);
     expect(posterUrl?.startsWith(FILE_URL_BASE)).toBe(true);
     const poster = await fetchFile(posterUrl ?? "");
     expect(poster.status).toBe(200);
     expect(poster.body).toEqual(POSTER);
+    expect(videoUrl?.startsWith(FILE_URL_BASE)).toBe(true);
+    expect((await fetchFile(videoUrl ?? "")).body).toEqual(EXPORT);
   });
 });
 

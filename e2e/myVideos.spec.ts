@@ -37,6 +37,7 @@ test("try again on a failed project renders that project, not a new one", async 
     fieldValues: { name: "Dana" },
     overlayConfig: null,
     posterUrl: null,
+    videoUrl: null,
     shareSlug: "e2e-share",
     status: "failed",
     failureCode: "vendor_failed",

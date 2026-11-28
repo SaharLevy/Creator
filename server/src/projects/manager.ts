@@ -42,7 +42,7 @@ export const ORPHAN_AFTER_MS = 5 * 60 * 1000;
 /** 64 random bits make a collision near-impossible; a few tries make it certain we never 500 on one. */
 const SHARE_SLUG_ATTEMPTS = 3;
 
-/** Download links and poster thumbnails: long enough for one visit to the projects page. */
+/** Download links, poster thumbnails and the owner's player: long enough for one visit to a page. */
 const BROWSER_URL_TTL_SECONDS = 60 * 60;
 
 /** The share page's video and poster: a guest may open the link and press play much later. */
@@ -285,8 +285,12 @@ export class Manager {
     };
   }
 
-  /** Storage keys never leave the server; the poster goes out as a signed URL. */
+  /** Storage keys never leave the server; the poster and the export go out as signed URLs. */
   static async toResponse(project: ProjectDoc): Promise<ProjectResponse> {
+    const [posterUrl, videoUrl] = await Promise.all([
+      browserUrl(project.posterKey),
+      browserUrl(project.exportKey),
+    ]);
     return {
       _id: toIdString(project._id),
       userId: toIdString(project.userId),
@@ -295,9 +299,8 @@ export class Manager {
       characterIds: project.characterIds.map(toIdString),
       fieldValues: Object.fromEntries(project.fieldValues),
       overlayConfig: project.overlayConfig ? toOverlayConfig(project.overlayConfig) : null,
-      posterUrl: project.posterKey
-        ? await getStorage().signedBrowserUrl(project.posterKey, BROWSER_URL_TTL_SECONDS)
-        : null,
+      posterUrl,
+      videoUrl,
       shareSlug: project.shareSlug,
       status: project.status,
       failureCode: project.failureCode ?? null,
@@ -347,6 +350,11 @@ function checkFieldValues(fieldSchema: TemplateField[], fieldValues: FieldValues
       ]);
     }
   }
+}
+
+/** A stored file the owner's browser may fetch for the next hour, or null before it exists. */
+function browserUrl(key: string | null | undefined): Promise<string> | null {
+  return key ? getStorage().signedBrowserUrl(key, BROWSER_URL_TTL_SECONDS) : null;
 }
 
 /**
