@@ -12,6 +12,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { ApiError, request, requestNoContent } from "../common/api";
 
 /**
@@ -80,11 +81,13 @@ export function useLogout() {
  * `RequireAuth` keeps observing the entry it subscribed to, and a removed
  * entry would leave it showing the old user. A `me` fetch already in flight
  * (a window-focus refetch) is cancelled first, or it could land after the
- * write and put the old account back.
+ * write and put the old account back. Open toasts are the old account's
+ * too, so they are closed.
  */
 async function switchAccount(queryClient: QueryClient, user: User | null): Promise<void> {
   await queryClient.cancelQueries({ queryKey: meQueryKey });
   queryClient.setQueryData(meQueryKey, user);
   const meHash = hashKey(meQueryKey);
   queryClient.removeQueries({ predicate: (query) => query.queryHash !== meHash });
+  toast.dismiss();
 }

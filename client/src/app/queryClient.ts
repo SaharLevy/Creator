@@ -1,8 +1,6 @@
 import { MutationCache, QueryClient } from "@tanstack/react-query";
-import i18n from "i18next";
-import { toast } from "sonner";
 import { ApiError } from "../common/api";
-import { errorKey } from "../common/errorKey";
+import { showError } from "../common/Toaster/showError";
 
 declare module "@tanstack/react-query" {
   interface Register {
@@ -14,11 +12,10 @@ declare module "@tanstack/react-query" {
 /**
  * A 4xx answer will be the same on a retry, so only network failures and
  * 5xx are retried, and only once. Every failed mutation shows as a toast
- * unless it is marked `inlineError`, and stays until closed: a paid
- * action's failure must not vanish before it is read. The same error twice
- * (a double submit, a repeat failure) is one toast, not a growing stack,
- * because its key is the toast's id. A failed query does
- * not: the page that needed it shows the error where the content would be.
+ * unless it is marked `inlineError`. It stays until closed or the account
+ * changes; a later success does not clear it, since it may belong to
+ * another action. A failed query is not toasted: the page that needed it
+ * shows the error where the content would be.
  */
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -31,9 +28,7 @@ export const queryClient = new QueryClient({
   },
   mutationCache: new MutationCache({
     onError: (error, _variables, _onMutateResult, mutation) => {
-      if (mutation.meta?.inlineError) return;
-      const key = errorKey(error);
-      toast.error(i18n.t(key), { id: key, duration: Number.POSITIVE_INFINITY });
+      if (!mutation.meta?.inlineError) showError(error);
     },
   }),
 });

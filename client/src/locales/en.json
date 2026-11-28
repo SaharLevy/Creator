@@ -85,6 +85,7 @@
   },
   "newCharacter": {
     "back": "Characters",
+    "unconfirmed": "We couldn't confirm your character was made. It may still appear: reload this page in a minute before trying again, so you aren't charged twice.",
     "title": "New character",
     "replaceTitle": "Choose other photos",
     "cannotReplace": "This character can't take other photos now. Make a new character to use them.",
