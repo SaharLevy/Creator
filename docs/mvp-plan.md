@@ -74,7 +74,7 @@ Five moving parts. The only piece that isn't obvious is Redis, and it's required
 | File | Made by | Changes when |
 |---|---|---|
 | `master.mp4` | The vendor, downloaded to your storage | Never. Only a new render makes a new one. The user never sees this file. |
-| `export.mp4` | FFmpeg: master + `overlayConfig` | Every time they touch an overlay control. Overwritten. What they think the video is. |
+| `export.mp4` | FFmpeg: master + `overlayConfig` | Every time they touch an overlay control. A new file in that job's folder; the project points at the newest. What they think the video is. |
 | `poster.jpg` | FFmpeg: one frame of the export | With the export. Share thumbnail and WhatsApp link card. |
 
 The editable layer is the project's words plus one style document:

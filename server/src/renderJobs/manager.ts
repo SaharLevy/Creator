@@ -867,7 +867,10 @@ export class Manager {
   /**
    * Draws the text over this job's master and makes the result the
    * project's video: master, export and poster are pointed at in one write,
-   * so the project never names a master whose export wasn't made.
+   * so the project never names a master whose export wasn't made. The files
+   * go under the job's own folder, as the master does: a stale worker whose
+   * `setOutputs` is refused can't overwrite the video the project points
+   * at. Superseded files stay until the project is deleted.
    */
   private static async collectFfmpeg(
     job: VideoJobDoc,
@@ -895,8 +898,8 @@ export class Manager {
     const posterAt = Math.min(durationSeconds - 0.5, (overlay?.showAt ?? 0) + 1);
     await onFile(OVERLAY_FAILED, () => posterFrame(exportPath, posterPath, posterAt));
 
-    const exportKey = `projects/${project._id}/export.mp4`;
-    const posterKey = `projects/${project._id}/poster.jpg`;
+    const exportKey = `projects/${project._id}/${job._id}/export.mp4`;
+    const posterKey = `projects/${project._id}/${job._id}/poster.jpg`;
     await Promise.all([
       storage.putFile(exportKey, exportPath, "video/mp4"),
       storage.putFile(posterKey, posterPath, "image/jpeg"),
@@ -954,7 +957,7 @@ export class Manager {
 
   /**
    * Every file a project's renders made. They all live under the project's
-   * own folder (masters per job, the export, the poster), so a file type
+   * own folder (master, export and poster, per job), so a file type
    * added later is deleted too. Safe to repeat, like `deleteSheetFiles`.
    */
   static async deleteProjectFiles(projectId: Types.ObjectId): Promise<void> {

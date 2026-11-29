@@ -449,15 +449,15 @@ describe("render job", () => {
     });
     expect(project.shareSlug).toMatch(/^noam-[0-9a-f]{16}$/);
 
-    await ProjectManager.requestRender(project._id, userId);
+    const job = await ProjectManager.requestRender(project._id, userId);
     expect((await ProjectRepo.findById(project._id, userId))?.status).toBe("rendering");
     await drain();
 
     const done = await ProjectRepo.findById(project._id, userId);
     expect(done?.status).toBe("complete");
     expect(done?.masterKey).toMatch(/\/master\.mp4$/);
-    expect(done?.exportKey).toBe(`projects/${project._id}/export.mp4`);
-    expect(done?.posterKey).toBe(`projects/${project._id}/poster.jpg`);
+    expect(done?.exportKey).toBe(`projects/${project._id}/${job._id}/export.mp4`);
+    expect(done?.posterKey).toBe(`projects/${project._id}/${job._id}/poster.jpg`);
     expect(done?.overlayConfig).toMatchObject({
       font: overlayFontSchema.enum.playfair,
       position: overlayPositionSchema.enum["lower-third"],

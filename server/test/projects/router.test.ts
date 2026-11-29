@@ -204,8 +204,8 @@ async function finishRender(cookie: string, project: ProjectDoc) {
   );
   const keys = {
     masterKey: `projects/${project._id}/${job.jobId}/master.mp4`,
-    exportKey: `projects/${project._id}/export.mp4`,
-    posterKey: `projects/${project._id}/poster.jpg`,
+    exportKey: `projects/${project._id}/${job.jobId}/export.mp4`,
+    posterKey: `projects/${project._id}/${job.jobId}/poster.jpg`,
   };
   await storage.putBytes(keys.masterKey, MASTER, "video/mp4");
   await storage.putBytes(keys.exportKey, EXPORT, "video/mp4");

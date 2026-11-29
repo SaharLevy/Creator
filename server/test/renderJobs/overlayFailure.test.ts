@@ -46,7 +46,7 @@ const { Manager } = await import("../../src/renderJobs/manager.js");
 const { Repo: JobRepo } = await import("../../src/renderJobs/repo.js");
 const { Repo: StepRepo } = await import("../../src/renderSteps/repo.js");
 const { DiskStorage } = await import("../../src/storage/disk.js");
-const { setStorage } = await import("../../src/storage/index.js");
+const { getStorage, setStorage } = await import("../../src/storage/index.js");
 const { Template } = await import("../../src/templates/model.js");
 const { Project } = await import("../../src/projects/model.js");
 const { Repo: TemplateRepo } = await import("../../src/templates/repo.js");
@@ -332,11 +332,15 @@ describe("re-export", () => {
       { activeJobId: new Types.ObjectId(), pending: { fieldValues: { name: "Dana" } } }
     );
 
+    const before = await ProjectRepo.findById(project._id, userId);
+    const putFile = jest.spyOn(getStorage(), "putFile");
+
     await Manager.collectStep(step._id);
 
     const after = await ProjectRepo.findById(project._id, userId);
     expect(after.pending?.fieldValues?.get("name")).toBe("Dana");
     expect(after.fieldValues.get("name")).not.toBe("Noa");
+    expect(putFile.mock.calls.map(([key]) => key)).not.toContain(before.exportKey);
   });
 
   it("sends the vendor the pending diegetic answer, not the one the video shows", async () => {
