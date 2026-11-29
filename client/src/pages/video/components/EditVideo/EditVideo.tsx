@@ -74,7 +74,7 @@ export function EditVideo({
     look.position !== storedLook.position;
   const filled = template.fieldSchema.every((f) => !f.required || current(f.key));
   const balance = me.data?.creditBalance ?? 0;
-  const shortOfCredits = paid && balance < template.costCredits;
+  const shortOfCredits = paid && me.data !== undefined && balance < template.costCredits;
   const locked = disabled || edit.isPending;
   const canSubmit = (changed.length > 0 || lookChanged) && filled && !shortOfCredits && !locked;
   const firstLine = template.fieldSchema.find((f) => f.kind === fieldKindSchema.enum.overlay);
