@@ -30,6 +30,7 @@ import { RenderJob } from "../src/renderJobs/model.js";
 import { DiskStorage } from "../src/storage/disk.js";
 import { Manager as TemplateManager } from "../src/templates/manager.js";
 import { Template } from "../src/templates/model.js";
+import type { AuthoredTemplate } from "../src/templates/types.js";
 import { User } from "../src/users/model.js";
 import { SESSION_COOKIE, signSession } from "../src/utils/auth.js";
 
@@ -42,7 +43,7 @@ const USERS = 20;
 const POLL_MS = 10_000;
 const TIMEOUT_MS = 30 * 60_000;
 const PHOTOS = ["chatGPT-Noam1.png", "chatGPT-Noam2.jpeg", "chatGPT-Noam3.jpeg"];
-const storage = new DiskStorage(resolve(HERE, "..", ".storage"));
+const storage = new DiskStorage(resolve(HERE, "..", process.env.STORAGE_DISK_ROOT || ".storage"));
 const failures: string[] = [];
 
 function check(ok: boolean, what: string): void {
@@ -66,21 +67,23 @@ async function until<T>(what: string, read: () => Promise<T | null>): Promise<T>
   }
 }
 
+/** Source file and prompt are rewritten every run, so a wiped `.storage` or a changed edit.txt can't go stale. */
 async function santa() {
-  const found = await Template.findOne({ slug: "dry-run-santa" });
-  if (found) return found;
   const editTxt = await readFile(resolve(HERE, "../../studio/ideas/santa-fireplace-oops/edit.txt"), "utf8");
   const prompt = ["face", "front", "side", "back"].reduce((p, view, i) => p.replace(new RegExp(`\\bImage ${i + 1}\\b`, "g"), `{{${view}:0}}`), editTxt);
   await storage.putFile("templates/dry-run-santa/source.mp4", resolve(FIXTURES, "santa-source.mp4"), "video/mp4");
+  const pipeline: AuthoredTemplate["pipeline"] = [
+    { type: "edit", promptTemplate: prompt },
+    { type: "ffmpeg", overlayDefaults: { lineFields: ["name"], font: "playfair", color: "#F5E6C8", position: "lower-third", showAt: 12 } },
+  ];
+  const found = await Template.findOneAndUpdate({ slug: "dry-run-santa" }, { pipeline }, { returnDocument: "after" });
+  if (found) return found;
   return TemplateManager.create({
     slug: "dry-run-santa", title: "Dry Run Santa", version: 1, occasions: ["christmas"],
     sourceVideoKey: "templates/dry-run-santa/source.mp4", previewKey: "templates/dry-run-santa/preview.mp4", posterKey: "templates/dry-run-santa/poster.jpg",
     status: "draft", durationSeconds: 15, resolution: "720p", aspectRatio: "9:16", seed: 20260910, audio: true,
     fieldSchema: [{ key: "name", label: "Your name", kind: "overlay", inputType: "text", maxLength: 40, required: true }],
-    pipeline: [
-      { type: "edit", promptTemplate: prompt },
-      { type: "ffmpeg", overlayDefaults: { lineFields: ["name"], font: "playfair", color: "#F5E6C8", position: "lower-third", showAt: 12 } },
-    ],
+    pipeline,
   });
 }
 
@@ -109,16 +112,27 @@ async function prepare(i: number, templateId: string, runId: number) {
   return { i, userId: user._id as Types.ObjectId, cookie, projectId: project._id };
 }
 
-/** The worker is what calls the vendor. Anything but the fake there and this run would be 40 paid calls. */
-async function assertWorkerIsFake(): Promise<void> {
-  const { stdout } = await promisify(execFile)("docker", ["compose", "exec", "-T", "worker", "printenv", "VIDEO_PROVIDER"]);
-  if (stdout.trim() !== "fake") {
-    throw new Error(`worker VIDEO_PROVIDER is "${stdout.trim()}", not fake. Start it with -f docker-compose.dry-run.yml.`);
+/**
+ * Every server and worker container must run the fake, or this run is 40
+ * paid calls; and disk storage, or the script reads files the stack wrote
+ * to R2.
+ */
+async function assertFreeStack(): Promise<void> {
+  if (process.env.S3_BUCKET) throw new Error("S3_BUCKET is set; the dry run reads disk storage only");
+  const run = promisify(execFile);
+  const { stdout: ids } = await run("docker", ["compose", "ps", "-q", "server", "worker"]);
+  const containers = ids.split(/\s+/).filter(Boolean);
+  if (containers.length === 0) throw new Error("server and worker are not running");
+  for (const id of containers) {
+    const { stdout } = await run("docker", ["exec", id, "printenv", "VIDEO_PROVIDER"]).catch(() => ({ stdout: "" }));
+    if (stdout.trim() !== "fake") {
+      throw new Error(`container ${id.slice(0, 12)} has VIDEO_PROVIDER "${stdout.trim()}", not fake. Start with -f docker-compose.dry-run.yml.`);
+    }
   }
 }
 
 async function main(): Promise<void> {
-  await assertWorkerIsFake();
+  await assertFreeStack();
   process.env.VIDEO_PROVIDER = "fake";
   await mongoose.connect(MONGO_URL);
   const template = await santa();
@@ -132,8 +146,8 @@ async function main(): Promise<void> {
   await Promise.all(users.map((u) => call(u.cookie, "POST", `/projects/${u.projectId}/render`, {})));
 
   await until("the renders", async () => {
-    const jobs = await Promise.all(users.map((u) => call<{ status: string }>(u.cookie, "GET", `/projects/${u.projectId}/status`)));
-    const open = jobs.filter((j) => j.status === "queued" || j.status === "processing").length;
+    const projects = await Promise.all(users.map((u) => call<{ status: string }>(u.cookie, "GET", `/projects/${u.projectId}`)));
+    const open = projects.filter((p) => p.status === "rendering").length;
     console.log(`${elapsed()}: ${USERS - open}/${USERS} renders finished`);
     return open === 0 ? true : null;
   });
@@ -159,12 +173,19 @@ async function main(): Promise<void> {
     check(user.creditBalance === sum, `user ${u.i}: balance ${user.creditBalance}, ledger sums to ${sum}`);
   }
 
-  for (const name of queueNameSchema.options) {
-    const queue = new Queue(name, { connection: { url: REDIS_URL } });
-    const counts = await queue.getJobCounts("waiting", "active", "delayed", "prioritized");
-    check(Object.values(counts).every((n) => n === 0), `queue ${name} not empty: ${JSON.stringify(counts)}`);
-    await queue.close();
+  /** Duplicate entries are expected (config/queues.ts), so a straggler gets two reconciler ticks to drain. */
+  const queues = queueNameSchema.options.map((name) => new Queue(name, { connection: { url: REDIS_URL } }));
+  const busy = async () => {
+    const counts = await Promise.all(queues.map((q) => q.getJobCounts("waiting", "active", "delayed", "prioritized")));
+    return queues.flatMap((q, n) => (Object.values(counts[n] ?? {}).some((c) => c > 0) ? [`${q.name} ${JSON.stringify(counts[n])}`] : []));
+  };
+  let left = await busy();
+  for (let tries = 0; left.length > 0 && tries < 12; tries += 1) {
+    await new Promise((r) => setTimeout(r, POLL_MS));
+    left = await busy();
   }
+  check(left.length === 0, `queues not empty: ${left.join(", ")}`);
+  await Promise.all(queues.map((q) => q.close()));
 
   await mongoose.disconnect();
   console.log(`\n${elapsed()} total`);

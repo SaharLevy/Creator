@@ -104,6 +104,7 @@ export class FakeProvider implements VideoProvider {
 
   reset(): void {
     this.submitted.length = 0;
+    this.outputUrl = null;
     this.willFail = null;
     this.willRefuse = false;
     this.pendingCalls = 0;
