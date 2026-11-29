@@ -319,6 +319,31 @@ describe("re-export", () => {
     expect(redraw?.sourceVideoKey).toBe(goodMaster);
   });
 
+  it("draws a paid re-render in the note and look sent with it", async () => {
+    const first = await ffmpegStepHandedOff();
+    const update = { fieldValues: { name: "Noa" }, overlayConfig: look };
+    await expect(
+      ProjectManager.requestRender(first.project._id, userId, update)
+    ).rejects.toMatchObject({ code: "render_in_progress" });
+    expect((await ProjectRepo.findById(first.project._id, userId)).overlayConfig).toBeFalsy();
+    await Manager.collectStep(first.step._id);
+    await Manager.runNextStep(first.job._id);
+
+    await ProjectManager.requestRender(first.project._id, userId, update);
+    const [second] = await JobRepo.listByProject(first.project._id);
+    if (!second) throw new Error("no second job");
+    const [edit, ffmpeg] = await StepRepo.listByJob(second._id);
+    if (!edit || !ffmpeg) throw new Error("no steps");
+    await Manager.runNextStep(second._id);
+    await Manager.collectStep(edit._id);
+    await Manager.runNextStep(second._id);
+    await Manager.collectStep(ffmpeg._id);
+    await Manager.runNextStep(second._id);
+
+    expect(lastExport?.overlay).toEqual({ line1: "Noa", line2: "", ...look });
+    expect((await ProjectRepo.findById(first.project._id, userId)).status).toBe("complete");
+  });
+
   it("fails the project as ffmpeg_error when the redraw fails", async () => {
     const { project, step } = await reExportQueued();
     exportFailure = execError({ code: 1, signal: null });

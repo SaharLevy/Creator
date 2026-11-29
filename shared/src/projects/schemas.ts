@@ -92,11 +92,14 @@ export type UpdateProjectBody = z.infer<typeof updateProjectBodySchema>;
 /**
  * The paid button. `fieldValues` is how an answer changes once the video
  * exists: a `diegetic` field is drawn by the model, so its new value is saved
- * only together with the render that pays for it. Left out, the render uses
- * the answers already stored.
+ * only together with the render that pays for it. `overlayConfig` is the
+ * look the text is drawn in on the new video, saved in the same write, so a
+ * new font picked with a new note isn't lost. Left out, either keeps what is
+ * stored.
  */
 export const requestRenderBodySchema = z.object({
   fieldValues: fieldValuesSchema.optional(),
+  overlayConfig: overlayConfigSchema.optional(),
 });
 export type RequestRenderBody = z.infer<typeof requestRenderBodySchema>;
 

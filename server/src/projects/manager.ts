@@ -33,6 +33,7 @@ import type {
   ProjectDoc,
   ProjectResponse,
   PublicProjectResponse,
+  RequestRenderBody,
   UpdateOverlayBody,
 } from "./types.js";
 
@@ -123,9 +124,11 @@ export class Manager {
 
   /**
    * The paid button. One job in flight per project, enforced by the claim:
-   * a second click finds the project already `rendering`. New answers ride
-   * on the claim, which is the only way a `diegetic` one changes once the
-   * video exists.
+   * a second click finds the project already `rendering`. New answers and
+   * a new look ride on the claim, which is the only way a `diegetic` answer
+   * changes once the video exists. Stored there, the look is what the
+   * worker draws the text in when the video comes back, whatever happens to
+   * the page that asked.
    *
    * Charged at the template's current price, before the claim, so a user
    * without the credits never moves the project. A click that loses the
@@ -135,13 +138,18 @@ export class Manager {
   static async requestRender(
     id: Types.ObjectId,
     userId: Types.ObjectId,
-    fieldValues?: FieldValues
+    update: RequestRenderBody = {}
   ): Promise<VideoJobDoc> {
     const project = await Repo.findById(id, userId);
     if (project.status === projectStatusSchema.enum.rendering) {
       throw new ConflictError(errorCodeSchema.enum.render_in_progress);
     }
-    if (fieldValues) checkFieldValues(project.pipelineSnapshot.fieldSchema, fieldValues);
+    if (update.fieldValues) {
+      checkFieldValues(project.pipelineSnapshot.fieldSchema, update.fieldValues);
+    }
+    if (update.overlayConfig) {
+      checkOverlayConfig(update.overlayConfig, project.pipelineSnapshot.durationSeconds);
+    }
     const characters = await CharacterRepo.findManyOwned(project.characterIds, userId);
     const notReady = characters.find(
       (c) => c.status !== characterStatusSchema.enum.ready || c.sheetKeys.length === 0
@@ -153,7 +161,7 @@ export class Manager {
       template.costCredits,
       ledgerReasonSchema.enum.render
     );
-    const claimed = await Repo.claimForRender(id, userId, fieldValues);
+    const claimed = await Repo.claimForRender(id, userId, update);
     if (!claimed) {
       await LedgerManager.refund(userId, charge);
       throw new ConflictError(errorCodeSchema.enum.render_in_progress);

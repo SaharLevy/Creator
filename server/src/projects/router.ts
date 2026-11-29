@@ -54,7 +54,7 @@ projectsRouter.patch(
 projectsRouter.post(
   "/:id/render",
   validate(validation.requestRender, async (req, res) => {
-    const job = await Manager.requestRender(req.params.id, userIdOf(req), req.body.fieldValues);
+    const job = await Manager.requestRender(req.params.id, userIdOf(req), req.body);
     res.status(StatusCodes.ACCEPTED).json(RenderJobManager.toStatusResponse(job));
   })
 );
