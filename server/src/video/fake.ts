@@ -16,7 +16,10 @@ import {
  * `willRefuse`, `pendingCalls` (still in the vendor's queue), `runningCalls`
  * or `unreachableCalls` (throws, as a network error would). `outputUrl` is
  * whatever the test wants finalize to download — a `file://` path to a
- * fixture, usually. Webhook verification accepts a
+ * fixture, usually. Left null, an edit returns its own source video, which
+ * already has the template's length; the source rides in the request id, so
+ * any worker can answer for an edit another one submitted, as the dry run
+ * needs. Webhook verification accepts a
  * body that says `{"request_id": "...", "status": "OK"}` and nothing else,
  * so a route test can post one by hand.
  */
@@ -28,7 +31,7 @@ export class FakeProvider implements VideoProvider {
     req: EditRequest | SheetRequest;
     ref: JobRef;
   }> = [];
-  outputUrl = "file:///fake/output.mp4";
+  outputUrl: string | null = null;
   sheetUrl = "file:///fake/sheet.png";
   willFail: string | null = null;
   willRefuse = false;
@@ -37,7 +40,8 @@ export class FakeProvider implements VideoProvider {
   unreachableCalls = 0;
 
   async submitEdit(req: EditRequest): Promise<Submitted> {
-    const ref = { providerJobId: randomUUID(), model: "fake/edit" };
+    const source = Buffer.from(req.sourceVideoUrl).toString("base64url");
+    const ref = { providerJobId: `${randomUUID()}.${source}`, model: "fake/edit" };
     this.submitted.push({ kind: "edit", req, ref });
     return { ...ref, estimatedCostUsd: this.estimateCostUsd(req) };
   }
@@ -70,10 +74,11 @@ export class FakeProvider implements VideoProvider {
     if (ref.model === "fake/sheet") {
       return { state: "done", kind: "image", url: this.sheetUrl, billableUnits: 1 };
     }
+    const source = Buffer.from(ref.providerJobId.split(".")[1] ?? "", "base64url").toString();
     return {
       state: "done",
       kind: "video",
-      url: this.outputUrl,
+      url: this.outputUrl ?? source,
       actualPrompt: null,
       billableUnits: 1,
     };

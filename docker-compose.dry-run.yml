@@ -1,0 +1,18 @@
+# The free dry run: the whole stack with only the vendor faked. Layered on
+# top of docker-compose.yml; nothing here is used by a normal `up`.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dry-run.yml up -d
+#   npm run dry-run -w server
+#
+# The fake's edits return the template's own source clip, and its sheets
+# return FAKE_SHEET_PATH (relative to server/, gitignored like every fixture).
+services:
+  server:
+    environment:
+      VIDEO_PROVIDER: fake
+      ENABLE_DEV_UPLOAD: "true"
+      ENABLE_DEV_CREDITS: "true"
+  worker:
+    environment:
+      VIDEO_PROVIDER: fake
+      FAKE_SHEET_PATH: scripts/fixtures/out/20260913-204034-sheet.png
