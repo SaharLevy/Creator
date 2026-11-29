@@ -21,7 +21,7 @@ import { type OverlaySpec, posterFrame, renderExport } from "../media/overlay.js
 import { probeDuration } from "../media/probe.js";
 import { type SheetKeys, sheetStorageKeys, splitSheet } from "../media/sheetSplit.js";
 import { Repo as ProjectRepo } from "../projects/repo.js";
-import type { OverlayConfig, ProjectDoc } from "../projects/types.js";
+import type { MadeWith, OverlayConfig, ProjectDoc } from "../projects/types.js";
 import { renderStepStatusSchema, renderStepTypeSchema } from "../renderSteps/model.js";
 import { Repo as StepRepo } from "../renderSteps/repo.js";
 import type { CompletedFields, RenderStepDoc, SubmittedFields } from "../renderSteps/types.js";
@@ -610,7 +610,7 @@ export class Manager {
       if (pipelineStep?.promptTemplate == null) {
         throw new Error(`Step ${step.stepIndex} of job ${job._id} has no prompt template`);
       }
-      const fieldValues = Object.fromEntries(project.fieldValues);
+      const fieldValues = Object.fromEntries(madeWith(project).fieldValues);
       const built = buildEditPrompt(pipelineStep.promptTemplate, job.characters, fieldValues);
       const sourceVideoUrl = await storage.signedGetUrl(job.sourceVideoKey, SIGNED_URL_TTL_SECONDS);
       const referenceImageUrls = await Promise.all(
@@ -883,9 +883,10 @@ export class Manager {
     await storage.getToFile(masterKey, masterPath);
 
     const defaults = project.pipelineSnapshot.steps[step.stepIndex]?.overlayDefaults ?? null;
-    const style = project.overlayConfig ?? styleFromDefaults(defaults);
+    const answers = madeWith(project);
+    const style = answers.overlayConfig ?? styleFromDefaults(defaults);
     const overlay =
-      defaults && style ? overlaySpec(defaults.lineFields, project.fieldValues, style) : null;
+      defaults && style ? overlaySpec(defaults.lineFields, answers.fieldValues, style) : null;
     const durationSeconds = project.pipelineSnapshot.durationSeconds;
     await onFile(OVERLAY_FAILED, () =>
       renderExport({ masterPath, outPath: exportPath, overlay, durationSeconds })
@@ -899,8 +900,12 @@ export class Manager {
       storage.putFile(exportKey, exportPath, "video/mp4"),
       storage.putFile(posterKey, posterPath, "image/jpeg"),
     ]);
-    await ProjectRepo.setOutputs(project._id, { masterKey, exportKey, posterKey });
-    if (!project.overlayConfig && style) await ProjectRepo.setOverlay(project._id, style);
+    await ProjectRepo.setOutputs(
+      project._id,
+      project.masterKey ?? null,
+      { masterKey, exportKey, posterKey },
+      { fieldValues: answers.fieldValues, overlayConfig: style }
+    );
     await Manager.completeStep(job, step, { artifactKey: exportKey });
   }
 
@@ -1019,6 +1024,18 @@ function isBackingOff(step: RenderStepDoc): boolean {
 
 function isActive(job: RenderJobDoc): boolean {
   return activeStatusSchema.safeParse(job.status).success;
+}
+
+/**
+ * What the job draws: the project's `pending` change where it has one,
+ * and what is stored for the rest. Re-run after `setOutputs` moved the
+ * change in, it reads the same answers from the project itself.
+ */
+function madeWith(project: ProjectDoc): MadeWith {
+  return {
+    fieldValues: project.pending?.fieldValues ?? project.fieldValues,
+    overlayConfig: project.pending?.overlayConfig ?? project.overlayConfig ?? null,
+  };
 }
 
 /** First render of a project: no style chosen yet, so the template's is used and then saved. */

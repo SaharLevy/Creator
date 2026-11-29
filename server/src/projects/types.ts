@@ -41,3 +41,9 @@ export interface ProjectOutputs {
   exportKey?: string;
   posterKey?: string;
 }
+
+/** The answers and look a new export was drawn with, saved beside it. */
+export interface MadeWith {
+  fieldValues: Map<string, string>;
+  overlayConfig: OverlayConfig | null;
+}

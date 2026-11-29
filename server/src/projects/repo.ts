@@ -11,8 +11,8 @@ import type { PaginationQuery } from "../utils/validators.js";
 import { Project } from "./model.js";
 import type {
   FieldValues,
+  MadeWith,
   NewProject,
-  OverlayConfig,
   ProjectDoc,
   ProjectOutputs,
   RequestRenderBody,
@@ -101,21 +101,28 @@ export class Repo {
   /**
    * Moves the project to `rendering` only if it isn't already, in one write,
    * so two clicks on the paid button can't start two jobs. `null` means a
-   * render is already running. New answers and look are saved in the same
-   * write, so they are stored only if this render is the one that starts.
+   * render is already running, or one finished and changed the master the
+   * manager read. New answers and look are saved in the same write, so they
+   * are stored only if this render is the one that starts. With no video
+   * yet they are the draft's answers; with one, they wait in `pending`
+   * until the new video replaces it.
    */
   static claimForRender(
     id: Types.ObjectId,
     userId: Types.ObjectId,
+    masterKey: string | null,
     { fieldValues, overlayConfig }: RequestRenderBody
   ): Promise<ProjectDoc | null> {
+    const answers = {
+      ...(fieldValues && { fieldValues }),
+      ...(overlayConfig && { overlayConfig }),
+    };
     return Project.findOneAndUpdate(
-      { _id: id, userId, status: { $ne: projectStatusSchema.enum.rendering } },
+      { _id: id, userId, masterKey, status: { $ne: projectStatusSchema.enum.rendering } },
       {
         status: projectStatusSchema.enum.rendering,
         failureCode: null,
-        ...(fieldValues && { fieldValues }),
-        ...(overlayConfig && { overlayConfig }),
+        ...(masterKey ? { pending: answers } : answers),
       },
       { returnDocument: "after" }
     ).exec();
@@ -144,10 +151,11 @@ export class Repo {
   }
 
   /**
-   * Saves the overlay and moves the project to `rendering` for the redraw,
-   * in one write. Only over the master the manager checked the answers
-   * against: a render that finished in between wrote a new one, and its
-   * answers must not be overwritten. `null` means that, or a render running.
+   * Moves the project to `rendering` for the redraw, with the new overlay
+   * waiting in `pending`, in one write. Only over the master the manager
+   * checked the answers against: a render that finished in between wrote a
+   * new one, and its answers must not be overwritten. `null` means that, or
+   * a render running.
    */
   static claimForOverlay(
     id: Types.ObjectId,
@@ -158,8 +166,7 @@ export class Repo {
     return Project.findOneAndUpdate(
       { _id: id, userId, masterKey, status: { $ne: projectStatusSchema.enum.rendering } },
       {
-        overlayConfig,
-        ...(fieldValues && { fieldValues }),
+        pending: { overlayConfig, ...(fieldValues && { fieldValues }) },
         status: projectStatusSchema.enum.rendering,
         failureCode: null,
       },
@@ -168,38 +175,56 @@ export class Repo {
   }
 
   /**
-   * With `claimForRender`, the only writers of the denormalised `status`.
+   * With the claims, the only writers of the denormalised `status`.
    * Everything the job lifecycle needs to reflect on the project goes
-   * through here.
+   * through here. It never sets `rendering`, so it drops any `pending`
+   * change: a failed job's answers never reach the project, and a finished
+   * one's were already moved in by `setOutputs`.
    */
   static setStatus(
     id: Types.ObjectId,
-    status: ProjectStatus,
+    status: Exclude<ProjectStatus, typeof projectStatusSchema.enum.rendering>,
     failureCode: FailureCode | null = null
   ): Promise<ProjectDoc | null> {
     return Project.findByIdAndUpdate(
       id,
-      { status, failureCode },
+      { status, failureCode, pending: null },
       { returnDocument: "after" }
     ).exec();
   }
 
-  static setOutputs(id: Types.ObjectId, outputs: ProjectOutputs): Promise<ProjectDoc | null> {
-    return Project.findByIdAndUpdate(id, outputs, { returnDocument: "after" }).exec();
-  }
-
-  static setOverlay(id: Types.ObjectId, overlayConfig: OverlayConfig): Promise<ProjectDoc | null> {
-    return Project.findByIdAndUpdate(id, { overlayConfig }, { returnDocument: "after" }).exec();
+  /**
+   * The new files and the answers they were drawn with, in one write, so
+   * they never disagree. Only over the master the worker read at the start:
+   * a slow worker whose job was already finished by a re-collect must not
+   * wipe the `pending` of a render claimed since. `null` means that.
+   */
+  static setOutputs(
+    id: Types.ObjectId,
+    readMaster: string | null,
+    outputs: ProjectOutputs,
+    { fieldValues, overlayConfig }: MadeWith
+  ): Promise<ProjectDoc | null> {
+    return Project.findOneAndUpdate(
+      { _id: id, masterKey: readMaster, status: projectStatusSchema.enum.rendering },
+      { ...outputs, fieldValues, overlayConfig, pending: null },
+      { returnDocument: "after" }
+    ).exec();
   }
 
   /**
    * Only if it is still `rendering`: a job that finished between the sweep's
-   * check and this write keeps its outcome.
+   * check and this write keeps its outcome. A `pending` change is dropped,
+   * as in `setStatus`.
    */
   static failOrphan(id: Types.ObjectId): Promise<ProjectDoc | null> {
     return Project.findOneAndUpdate(
       { _id: id, status: projectStatusSchema.enum.rendering },
-      { status: projectStatusSchema.enum.failed, failureCode: failureCodeSchema.enum.stalled },
+      {
+        status: projectStatusSchema.enum.failed,
+        failureCode: failureCodeSchema.enum.stalled,
+        pending: null,
+      },
       { returnDocument: "after" }
     ).exec();
   }

@@ -210,7 +210,10 @@ async function finishRender(cookie: string, project: ProjectDoc) {
   await storage.putBytes(keys.masterKey, MASTER, "video/mp4");
   await storage.putBytes(keys.exportKey, EXPORT, "video/mp4");
   await storage.putBytes(keys.posterKey, POSTER, "image/jpeg");
-  await ProjectRepo.setOutputs(project._id, keys);
+  await ProjectRepo.setOutputs(project._id, null, keys, {
+    fieldValues: project.fieldValues,
+    overlayConfig: project.overlayConfig ?? null,
+  });
   await RenderJobRepo.markCompleted(new Types.ObjectId(job.jobId), {
     billableUnits: null,
     estimatedCostUsd: null,
@@ -773,7 +776,7 @@ describe("DELETE /api/projects/:id", () => {
     const { user, cookie } = await signedIn();
     const project = await makeProject(user._id);
     const keys = await finishRender(cookie, project);
-    await ProjectRepo.setStatus(project._id, projectStatusSchema.enum.rendering);
+    await Project.updateOne({ _id: project._id }, { status: projectStatusSchema.enum.rendering });
 
     const res = await deleteProject(cookie, project._id.toHexString());
     expect(res.status).toBe(409);
@@ -822,7 +825,7 @@ describe("GET /api/share/:slug", () => {
     const { user, cookie } = await signedIn();
     const project = await makeProject(user._id);
     await finishRender(cookie, project);
-    await ProjectRepo.setStatus(project._id, projectStatusSchema.enum.rendering);
+    await Project.updateOne({ _id: project._id }, { status: projectStatusSchema.enum.rendering });
     const res = await share(project.shareSlug);
     expect(res.status).toBe(200);
     expect(publicProjectSchema.parse(res.body).line1).toBe("Noam");
@@ -895,7 +898,7 @@ describe("PATCH /:id/overlay and the answers a render carries", () => {
     return request(app).patch(`/api/projects/${id}/overlay`).set("Cookie", cookie).send(body);
   }
 
-  it("saves the look and the words of a rendered project and queues one redraw", async () => {
+  it("holds the look and the words of a rendered project as pending and queues one redraw", async () => {
     const { user, cookie } = await signedIn();
     const project = await makeProject(user._id);
     await finishRender(cookie, project);
@@ -908,8 +911,11 @@ describe("PATCH /:id/overlay and the answers a render carries", () => {
     expect(res.status).toBe(200);
     const body = projectSchema.parse(res.body);
     expect(body.status).toBe(projectStatusSchema.enum.rendering);
-    expect(body.overlayConfig).toEqual(look);
-    expect(body.fieldValues.name).toBe("Noa");
+    expect(body.overlayConfig).toBeNull();
+    expect(body.fieldValues.name).toBe(project.fieldValues.get("name"));
+    const row = await Project.findById(project._id).orFail();
+    expect(row.pending?.overlayConfig?.font).toBe(look.font);
+    expect(row.pending?.fieldValues?.get("name")).toBe("Noa");
     expect(reExportQ).toHaveLength(1);
     expect(await RenderJob.countDocuments({ projectId: project._id })).toBe(2);
   });
@@ -940,7 +946,8 @@ describe("PATCH /:id/overlay and the answers a render carries", () => {
 
     expect(paid.status).toBe(202);
     const saved = await Project.findById(project._id).orFail();
-    expect(saved.fieldValues.get("message")).toBe("New sign");
+    expect(saved.fieldValues.get("message")).toBe("Merry Xmas");
+    expect(saved.pending?.fieldValues?.get("message")).toBe("New sign");
   });
 
   it("leaves a render's new answers unsaved when the render is refused", async () => {

@@ -48,11 +48,30 @@ const pipelineSnapshotSchema = new Schema(
 );
 
 /**
+ * A change to a video that is being made: the answers and look the render
+ * or redraw was started with. A field left `null` keeps what is stored.
+ * It becomes the project's `fieldValues` and `overlayConfig` in the same
+ * write as the new export, and is dropped if the job fails, so those two
+ * always describe the video the project holds.
+ */
+const pendingSchema = new Schema(
+  {
+    fieldValues: { type: Map, of: String, default: null },
+    overlayConfig: { type: overlayConfigSchema, default: null },
+  },
+  { _id: false }
+);
+
+/**
  * One user's video. `characterIds` is ordered — the prompt refers to
  * `{{face:0}}`, `{{face:1}}` — and holds one id for MVP. `shareSlug` lives
  * here rather than on the job so a re-render never breaks a link already
  * sent. `status` mirrors the latest job so the projects page is one query;
  * it is written from one manager function only.
+ *
+ * `fieldValues` and `overlayConfig` are what the video shows, or a draft's
+ * answers before there is one. A change to a project with a video waits in
+ * `pending`, set only while `rendering`.
  */
 const projectSchema = new Schema(
   {
@@ -63,6 +82,7 @@ const projectSchema = new Schema(
     characterIds: { type: [Schema.Types.ObjectId], ref: "Character", required: true },
     fieldValues: { type: Map, of: String, required: true, default: {} },
     overlayConfig: { type: overlayConfigSchema, default: null },
+    pending: { type: pendingSchema, default: null },
     masterKey: { type: String, default: null },
     exportKey: { type: String, default: null },
     posterKey: { type: String, default: null },
