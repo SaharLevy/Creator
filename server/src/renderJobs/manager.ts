@@ -924,7 +924,8 @@ export class Manager {
    * The files new outputs replaced. A redraw keeps the master it drew on,
    * and a re-collect of the same job replaced its own keys: both are kept.
    * A paid re-render's old master goes too, since it holds the user's face
-   * and nothing points at it. Only keys in the project's own folder: a
+   * and the project no longer points at it (its job's step record still
+   * names the key). Only keys in the project's own folder: a
    * master that is the template's shared footage is never deleted. Logged,
    * not thrown: the new video is already saved, and a leftover file goes
    * with the project's folder.
