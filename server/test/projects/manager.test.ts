@@ -285,7 +285,7 @@ describe("updateOverlay", () => {
     await RenderJob.updateOne({ _id: job._id }, { status: "completed" });
     await Repo.setOutputs(
       project._id,
-      null,
+      job._id,
       {
         masterKey: `projects/${project._id}/${job._id}/master.mp4`,
         exportKey: `projects/${project._id}/export.mp4`,

@@ -216,7 +216,7 @@ export class Manager {
    * Same recovery as `createVideoJob`; a step left `queued` or a lost queue
    * entry is picked up by `reconcile` and collected on `finalize` instead.
    */
-  static async createReExportJob(project: ProjectDoc): Promise<VideoJobDoc> {
+  static async createReExportJob(project: ProjectDoc, jobId: Types.ObjectId): Promise<VideoJobDoc> {
     if (!project.masterKey) throw new Error(`Project ${project._id} has no master to redraw`);
     const stepIndex = project.pipelineSnapshot.steps.findLastIndex(
       (s) => s.type === renderStepTypeSchema.enum.ffmpeg
@@ -224,6 +224,7 @@ export class Manager {
     if (stepIndex < 0) throw new Error(`Project ${project._id} has no overlay step`);
     const previous = await Repo.findLatestByProject(project._id, project.userId);
     const job = await Repo.createVideoJob({
+      _id: jobId,
       projectId: project._id,
       userId: project.userId,
       provider: getProvider().name,
@@ -900,12 +901,14 @@ export class Manager {
       storage.putFile(exportKey, exportPath, "video/mp4"),
       storage.putFile(posterKey, posterPath, "image/jpeg"),
     ]);
-    await ProjectRepo.setOutputs(
+    const saved = await ProjectRepo.setOutputs(
       project._id,
-      project.masterKey ?? null,
+      job._id,
       { masterKey, exportKey, posterKey },
       { fieldValues: answers.fieldValues, overlayConfig: style }
     );
+    if (!saved)
+      console.error(`Job ${job._id} no longer holds project ${project._id}; outputs not saved`);
     await Manager.completeStep(job, step, { artifactKey: exportKey });
   }
 

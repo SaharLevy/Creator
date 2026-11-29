@@ -210,7 +210,7 @@ async function finishRender(cookie: string, project: ProjectDoc) {
   await storage.putBytes(keys.masterKey, MASTER, "video/mp4");
   await storage.putBytes(keys.exportKey, EXPORT, "video/mp4");
   await storage.putBytes(keys.posterKey, POSTER, "image/jpeg");
-  await ProjectRepo.setOutputs(project._id, null, keys, {
+  await ProjectRepo.setOutputs(project._id, new Types.ObjectId(job.jobId), keys, {
     fieldValues: project.fieldValues,
     overlayConfig: project.overlayConfig ?? null,
   });

@@ -7,7 +7,7 @@ import {
   projectStatusSchema,
   templateStatusSchema,
 } from "@creator/shared";
-import type { Types } from "mongoose";
+import { Types } from "mongoose";
 import { Repo as CharacterRepo } from "../characters/repo.js";
 import type { CharacterDoc } from "../characters/types.js";
 import { Manager as LedgerManager } from "../creditLedger/manager.js";
@@ -163,7 +163,13 @@ export class Manager {
       template.costCredits,
       ledgerReasonSchema.enum.render
     );
-    const claimed = await Repo.claimForRender(id, userId, project.masterKey ?? null, update);
+    const claimed = await Repo.claimForRender(
+      id,
+      userId,
+      project.masterKey ?? null,
+      charge.jobId,
+      update
+    );
     if (!claimed) {
       await LedgerManager.refund(userId, charge);
       throw new ConflictError(errorCodeSchema.enum.render_in_progress);
@@ -206,9 +212,10 @@ export class Manager {
       return updated ?? Manager.updateOverlay(id, userId, update);
     }
     if (update.fieldValues) checkNoDiegeticChange(project, update.fieldValues);
-    const claimed = await Repo.claimForOverlay(id, userId, project.masterKey, update);
+    const jobId = new Types.ObjectId();
+    const claimed = await Repo.claimForOverlay(id, userId, project.masterKey, jobId, update);
     if (!claimed) throw new ConflictError(errorCodeSchema.enum.render_in_progress);
-    await RenderJobManager.createReExportJob(claimed);
+    await RenderJobManager.createReExportJob(claimed, jobId);
     return claimed;
   }
 

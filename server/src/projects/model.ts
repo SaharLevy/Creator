@@ -71,7 +71,9 @@ const pendingSchema = new Schema(
  *
  * `fieldValues` and `overlayConfig` are what the video shows, or a draft's
  * answers before there is one. A change to a project with a video waits in
- * `pending`, set only while `rendering`.
+ * `pending`, set only while `rendering`. `activeJobId` is the job of the
+ * latest claim: only that job may write the outputs, so a stale worker
+ * can't overwrite a newer change.
  */
 const projectSchema = new Schema(
   {
@@ -83,6 +85,7 @@ const projectSchema = new Schema(
     fieldValues: { type: Map, of: String, required: true, default: {} },
     overlayConfig: { type: overlayConfigSchema, default: null },
     pending: { type: pendingSchema, default: null },
+    activeJobId: { type: Schema.Types.ObjectId, ref: "RenderJob", default: null },
     masterKey: { type: String, default: null },
     exportKey: { type: String, default: null },
     posterKey: { type: String, default: null },

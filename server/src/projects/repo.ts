@@ -2,7 +2,6 @@ import {
   errorCodeSchema,
   type FailureCode,
   failureCodeSchema,
-  type ProjectStatus,
   projectStatusSchema,
 } from "@creator/shared";
 import type { Types } from "mongoose";
@@ -16,6 +15,7 @@ import type {
   ProjectDoc,
   ProjectOutputs,
   RequestRenderBody,
+  SettledStatus,
   UpdateOverlayBody,
 } from "./types.js";
 
@@ -105,12 +105,13 @@ export class Repo {
    * manager read. New answers and look are saved in the same write, so they
    * are stored only if this render is the one that starts. With no video
    * yet they are the draft's answers; with one, they wait in `pending`
-   * until the new video replaces it.
+   * until the new video replaces it. `jobId` is the job about to be made.
    */
   static claimForRender(
     id: Types.ObjectId,
     userId: Types.ObjectId,
     masterKey: string | null,
+    jobId: Types.ObjectId,
     { fieldValues, overlayConfig }: RequestRenderBody
   ): Promise<ProjectDoc | null> {
     const answers = {
@@ -122,6 +123,7 @@ export class Repo {
       {
         status: projectStatusSchema.enum.rendering,
         failureCode: null,
+        activeJobId: jobId,
         ...(masterKey ? { pending: answers } : answers),
       },
       { returnDocument: "after" }
@@ -155,12 +157,13 @@ export class Repo {
    * waiting in `pending`, in one write. Only over the master the manager
    * checked the answers against: a render that finished in between wrote a
    * new one, and its answers must not be overwritten. `null` means that, or
-   * a render running.
+   * a render running. `jobId` is the re-export job about to be made.
    */
   static claimForOverlay(
     id: Types.ObjectId,
     userId: Types.ObjectId,
     masterKey: string,
+    jobId: Types.ObjectId,
     { overlayConfig, fieldValues }: UpdateOverlayBody
   ): Promise<ProjectDoc | null> {
     return Project.findOneAndUpdate(
@@ -169,6 +172,7 @@ export class Repo {
         pending: { overlayConfig, ...(fieldValues && { fieldValues }) },
         status: projectStatusSchema.enum.rendering,
         failureCode: null,
+        activeJobId: jobId,
       },
       { returnDocument: "after" }
     ).exec();
@@ -183,7 +187,7 @@ export class Repo {
    */
   static setStatus(
     id: Types.ObjectId,
-    status: Exclude<ProjectStatus, typeof projectStatusSchema.enum.rendering>,
+    status: SettledStatus,
     failureCode: FailureCode | null = null
   ): Promise<ProjectDoc | null> {
     return Project.findByIdAndUpdate(
@@ -195,18 +199,18 @@ export class Repo {
 
   /**
    * The new files and the answers they were drawn with, in one write, so
-   * they never disagree. Only over the master the worker read at the start:
-   * a slow worker whose job was already finished by a re-collect must not
-   * wipe the `pending` of a render claimed since. `null` means that.
+   * they never disagree. Only for the job that holds the claim: a slow
+   * worker whose job was already finished by a re-collect must not wipe the
+   * `pending` of a render or redraw claimed since. `null` means that.
    */
   static setOutputs(
     id: Types.ObjectId,
-    readMaster: string | null,
+    jobId: Types.ObjectId,
     outputs: ProjectOutputs,
     { fieldValues, overlayConfig }: MadeWith
   ): Promise<ProjectDoc | null> {
     return Project.findOneAndUpdate(
-      { _id: id, masterKey: readMaster, status: projectStatusSchema.enum.rendering },
+      { _id: id, activeJobId: jobId, status: projectStatusSchema.enum.rendering },
       { ...outputs, fieldValues, overlayConfig, pending: null },
       { returnDocument: "after" }
     ).exec();

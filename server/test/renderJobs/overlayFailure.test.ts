@@ -48,6 +48,7 @@ const { Repo: StepRepo } = await import("../../src/renderSteps/repo.js");
 const { DiskStorage } = await import("../../src/storage/disk.js");
 const { setStorage } = await import("../../src/storage/index.js");
 const { Template } = await import("../../src/templates/model.js");
+const { Project } = await import("../../src/projects/model.js");
 const { Repo: TemplateRepo } = await import("../../src/templates/repo.js");
 const { FakeProvider } = await import("../../src/video/fake.js");
 const { setProvider } = await import("../../src/video/index.js");
@@ -323,6 +324,21 @@ describe("re-export", () => {
     expect(done.overlayConfig).toMatchObject(look);
   });
 
+  it("leaves a newer claim's pending change alone when a stale redraw is collected", async () => {
+    const { project, step } = await reExportQueued();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await Project.updateOne(
+      { _id: project._id },
+      { activeJobId: new Types.ObjectId(), pending: { fieldValues: { name: "Dana" } } }
+    );
+
+    await Manager.collectStep(step._id);
+
+    const after = await ProjectRepo.findById(project._id, userId);
+    expect(after.pending?.fieldValues?.get("name")).toBe("Dana");
+    expect(after.fieldValues.get("name")).not.toBe("Noa");
+  });
+
   it("sends the vendor the pending diegetic answer, not the one the video shows", async () => {
     const template = await makeTemplate();
     await Template.updateOne(
@@ -347,24 +363,14 @@ describe("re-export", () => {
       characterIds: [character._id],
       fieldValues: { name: "Noam", sign: "Merry Xmas" },
     });
-    const first = await ProjectManager.requestRender(project._id, userId);
-    const [edit, ffmpeg] = await StepRepo.listByJob(first._id);
-    if (!edit || !ffmpeg) throw new Error("no steps");
-    await Manager.runNextStep(first._id);
-    await Manager.collectStep(edit._id);
-    await Manager.runNextStep(first._id);
-    await Manager.collectStep(ffmpeg._id);
-    await Manager.runNextStep(first._id);
+    await Project.updateOne({ _id: project._id }, { masterKey: "projects/p/j/master.mp4" });
 
     const update = { fieldValues: { name: "Noam", sign: "New sign" } };
-    const second = await ProjectManager.requestRender(project._id, userId, update);
-    await Manager.runNextStep(second._id);
+    const job = await ProjectManager.requestRender(project._id, userId, update);
+    await Manager.runNextStep(job._id);
 
     const sent = fake.submitted.filter((s) => s.kind === "edit").map((s) => s.req);
-    expect(sent).toMatchObject([
-      { prompt: "Edit Video 1: the sign reads Merry Xmas." },
-      { prompt: "Edit Video 1: the sign reads New sign." },
-    ]);
+    expect(sent).toMatchObject([{ prompt: "Edit Video 1: the sign reads New sign." }]);
   });
 
   it("keeps the last good master and its answers when a paid re-render fails at its overlay step", async () => {
