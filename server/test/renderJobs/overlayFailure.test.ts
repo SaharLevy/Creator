@@ -47,6 +47,8 @@ const { Repo: JobRepo } = await import("../../src/renderJobs/repo.js");
 const { Repo: StepRepo } = await import("../../src/renderSteps/repo.js");
 const { DiskStorage } = await import("../../src/storage/disk.js");
 const { setStorage } = await import("../../src/storage/index.js");
+const { Template } = await import("../../src/templates/model.js");
+const { Project } = await import("../../src/projects/model.js");
 const { Repo: TemplateRepo } = await import("../../src/templates/repo.js");
 const { FakeProvider } = await import("../../src/video/fake.js");
 const { setProvider } = await import("../../src/video/index.js");
@@ -54,6 +56,7 @@ const { setProvider } = await import("../../src/video/index.js");
 useMongo();
 
 let dir: string;
+let fake: InstanceType<typeof FakeProvider>;
 const rendersQ: RendersJob[] = [];
 const finalizeQ: FinalizeJob[] = [];
 const reExportQ: FinalizeJob[] = [];
@@ -99,7 +102,7 @@ beforeEach(() => {
   posterFailure = null;
   rmSync(join(dir, "storage"), { recursive: true, force: true });
   setStorage(new DiskStorage(join(dir, "storage")));
-  const fake = new FakeProvider();
+  fake = new FakeProvider();
   fake.outputUrl = pathToFileURL(join(dir, "output.mp4")).href;
   fake.sheetUrl = pathToFileURL(join(dir, "sheet.png")).href;
   setProvider(fake);
@@ -265,6 +268,10 @@ describe("re-export", () => {
     showAt: 2,
   } as const;
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   /** A finished render, then the overlay route's work: the project claimed and a re-export queued. */
   async function reExportQueued() {
     const { project, job, step } = await ffmpegStepHandedOff();
@@ -288,17 +295,95 @@ describe("re-export", () => {
 
     expect(lastExport?.overlay).toEqual({ line1: "Noa", line2: "", ...look });
     expect((await JobRepo.findById(step.jobId)).status).toBe("completed");
-    expect((await ProjectRepo.findById(project._id, userId)).status).toBe("complete");
+    const done = await ProjectRepo.findById(project._id, userId);
+    expect(done.status).toBe("complete");
+    expect(done.fieldValues.get("name")).toBe("Noa");
+    expect(done.overlayConfig).toMatchObject(look);
+    expect(done.pending).toBeNull();
   });
 
-  it("keeps the last good master when a paid re-render fails at its overlay step", async () => {
+  it("draws the same answers when the redraw is collected again after its outputs were saved", async () => {
+    const { project, step } = await reExportQueued();
+    jest.spyOn(StepRepo, "markCompleted").mockRejectedValueOnce(new Error("mongo blip"));
+    jest.spyOn(console, "error").mockImplementation(() => {});
+
+    await Manager.collectStep(step._id);
+    expect((await StepRepo.findById(step._id)).status).toBe("submitted");
+    lastExport = null;
+    await Manager.collectStep(step._id);
+    await Manager.runNextStep(step.jobId);
+
+    expect((lastExport as ExportSpec | null)?.overlay).toEqual({
+      line1: "Noa",
+      line2: "",
+      ...look,
+    });
+    const done = await ProjectRepo.findById(project._id, userId);
+    expect(done.status).toBe("complete");
+    expect(done.fieldValues.get("name")).toBe("Noa");
+    expect(done.overlayConfig).toMatchObject(look);
+  });
+
+  it("leaves a newer claim's pending change alone when a stale redraw is collected", async () => {
+    const { project, step } = await reExportQueued();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await Project.updateOne(
+      { _id: project._id },
+      { activeJobId: new Types.ObjectId(), pending: { fieldValues: { name: "Dana" } } }
+    );
+
+    await Manager.collectStep(step._id);
+
+    const after = await ProjectRepo.findById(project._id, userId);
+    expect(after.pending?.fieldValues?.get("name")).toBe("Dana");
+    expect(after.fieldValues.get("name")).not.toBe("Noa");
+  });
+
+  it("sends the vendor the pending diegetic answer, not the one the video shows", async () => {
+    const template = await makeTemplate();
+    await Template.updateOne(
+      { _id: template._id },
+      {
+        $push: {
+          fieldSchema: {
+            key: "sign",
+            label: "Sign",
+            kind: "diegetic",
+            inputType: "text",
+            maxLength: 40,
+            required: true,
+          },
+        },
+        $set: { "pipeline.0.promptTemplate": "Edit Video 1: the sign reads {{field:sign}}." },
+      }
+    );
+    const character = await makeReadyCharacter();
+    const project = await ProjectManager.create(userId, {
+      templateId: template._id,
+      characterIds: [character._id],
+      fieldValues: { name: "Noam", sign: "Merry Xmas" },
+    });
+    await Project.updateOne({ _id: project._id }, { masterKey: "projects/p/j/master.mp4" });
+
+    const update = { fieldValues: { name: "Noam", sign: "New sign" } };
+    const job = await ProjectManager.requestRender(project._id, userId, update);
+    await Manager.runNextStep(job._id);
+
+    const sent = fake.submitted.filter((s) => s.kind === "edit").map((s) => s.req);
+    expect(sent).toMatchObject([{ prompt: "Edit Video 1: the sign reads New sign." }]);
+  });
+
+  it("keeps the last good master and its answers when a paid re-render fails at its overlay step", async () => {
     const first = await ffmpegStepHandedOff();
     await Manager.collectStep(first.step._id);
     await Manager.runNextStep(first.job._id);
     const goodMaster = (await ProjectRepo.findById(first.project._id, userId)).masterKey;
     expect(goodMaster).toMatch(new RegExp(`/${first.job._id}/master\\.mp4$`));
 
-    await ProjectManager.requestRender(first.project._id, userId);
+    await ProjectManager.requestRender(first.project._id, userId, {
+      fieldValues: { name: "Noa" },
+      overlayConfig: look,
+    });
     const [second] = await JobRepo.listByProject(first.project._id);
     if (!second) throw new Error("no second job");
     const [edit, ffmpeg] = await StepRepo.listByJob(second._id);
@@ -312,6 +397,9 @@ describe("re-export", () => {
     const failed = await ProjectRepo.findById(first.project._id, userId);
     expect(failed.status).toBe("failed");
     expect(failed.masterKey).toBe(goodMaster);
+    expect(failed.fieldValues.get("name")).toBe("Noam");
+    expect(failed.overlayConfig?.position).toBe(overlayPositionSchema.enum["lower-third"]);
+    expect(failed.pending).toBeNull();
 
     exportFailure = null;
     await ProjectManager.updateOverlay(first.project._id, userId, { overlayConfig: look });
@@ -354,5 +442,7 @@ describe("re-export", () => {
     const failed = await ProjectRepo.findById(project._id, userId);
     expect(failed.status).toBe("failed");
     expect(failed.failureCode).toBe("ffmpeg_error");
+    expect(failed.fieldValues.get("name")).toBe("Noam");
+    expect(failed.pending).toBeNull();
   });
 });

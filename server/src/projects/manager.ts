@@ -7,7 +7,7 @@ import {
   projectStatusSchema,
   templateStatusSchema,
 } from "@creator/shared";
-import type { Types } from "mongoose";
+import { Types } from "mongoose";
 import { Repo as CharacterRepo } from "../characters/repo.js";
 import type { CharacterDoc } from "../characters/types.js";
 import { Manager as LedgerManager } from "../creditLedger/manager.js";
@@ -126,9 +126,11 @@ export class Manager {
    * The paid button. One job in flight per project, enforced by the claim:
    * a second click finds the project already `rendering`. New answers and
    * a new look ride on the claim, which is the only way a `diegetic` answer
-   * changes once the video exists. Stored there, the look is what the
-   * worker draws the text in when the video comes back, whatever happens to
-   * the page that asked.
+   * changes once the video exists. Stored there — in `pending` once a video
+   * exists — they are what the worker renders and draws, whatever happens
+   * to the page that asked. The claim also needs the master read here: a
+   * miss means a delete or a finished render got in between, refunded as
+   * `render_in_progress`.
    *
    * Charged at the template's current price, before the claim, so a user
    * without the credits never moves the project. A click that loses the
@@ -161,7 +163,13 @@ export class Manager {
       template.costCredits,
       ledgerReasonSchema.enum.render
     );
-    const claimed = await Repo.claimForRender(id, userId, update);
+    const claimed = await Repo.claimForRender(
+      id,
+      userId,
+      project.masterKey ?? null,
+      charge.jobId,
+      update
+    );
     if (!claimed) {
       await LedgerManager.refund(userId, charge);
       throw new ConflictError(errorCodeSchema.enum.render_in_progress);
@@ -204,9 +212,10 @@ export class Manager {
       return updated ?? Manager.updateOverlay(id, userId, update);
     }
     if (update.fieldValues) checkNoDiegeticChange(project, update.fieldValues);
-    const claimed = await Repo.claimForOverlay(id, userId, project.masterKey, update);
+    const jobId = new Types.ObjectId();
+    const claimed = await Repo.claimForOverlay(id, userId, project.masterKey, jobId, update);
     if (!claimed) throw new ConflictError(errorCodeSchema.enum.render_in_progress);
-    await RenderJobManager.createReExportJob(claimed);
+    await RenderJobManager.createReExportJob(claimed, jobId);
     return claimed;
   }
 

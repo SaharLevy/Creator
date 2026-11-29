@@ -202,7 +202,11 @@ describe("failOrphans", () => {
     const fresh = await makeProject(template._id);
     await Project.updateOne(
       { _id: orphan._id },
-      { status: "rendering", updatedAt: new Date(now.getTime() - 6 * MINUTE) },
+      {
+        status: "rendering",
+        pending: { fieldValues: { name: "Noa" } },
+        updatedAt: new Date(now.getTime() - 6 * MINUTE),
+      },
       { timestamps: false }
     );
     await Project.updateOne({ _id: fresh._id }, { status: "rendering" });
@@ -211,6 +215,8 @@ describe("failOrphans", () => {
     const failed = await Project.findById(orphan._id);
     expect(failed?.status).toBe("failed");
     expect(failed?.failureCode).toBe("stalled");
+    expect(failed?.pending).toBeNull();
+    expect(failed?.fieldValues.get("name")).toBe("Noam");
     const untouched = await Project.findById(fresh._id);
     expect(untouched?.status).toBe("rendering");
     expect(untouched?.failureCode).toBeNull();
@@ -277,10 +283,15 @@ describe("updateOverlay", () => {
     const project = await makeProject((await makeTemplate())._id);
     const job = await Manager.requestRender(project._id, userId);
     await RenderJob.updateOne({ _id: job._id }, { status: "completed" });
-    await Repo.setOutputs(project._id, {
-      masterKey: `projects/${project._id}/${job._id}/master.mp4`,
-      exportKey: `projects/${project._id}/export.mp4`,
-    });
+    await Repo.setOutputs(
+      project._id,
+      job._id,
+      {
+        masterKey: `projects/${project._id}/${job._id}/master.mp4`,
+        exportKey: `projects/${project._id}/export.mp4`,
+      },
+      { fieldValues: project.fieldValues, overlayConfig: project.overlayConfig ?? null }
+    );
     await Repo.setStatus(project._id, "complete");
     return project;
   }
