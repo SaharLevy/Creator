@@ -15,6 +15,7 @@ import type {
   OverlayConfig,
   ProjectDoc,
   ProjectOutputs,
+  RequestRenderBody,
   UpdateOverlayBody,
 } from "./types.js";
 
@@ -100,13 +101,13 @@ export class Repo {
   /**
    * Moves the project to `rendering` only if it isn't already, in one write,
    * so two clicks on the paid button can't start two jobs. `null` means a
-   * render is already running. New answers are saved in the same write, so
-   * they are stored only if this render is the one that starts.
+   * render is already running. New answers and look are saved in the same
+   * write, so they are stored only if this render is the one that starts.
    */
   static claimForRender(
     id: Types.ObjectId,
     userId: Types.ObjectId,
-    fieldValues?: FieldValues
+    { fieldValues, overlayConfig }: RequestRenderBody
   ): Promise<ProjectDoc | null> {
     return Project.findOneAndUpdate(
       { _id: id, userId, status: { $ne: projectStatusSchema.enum.rendering } },
@@ -114,6 +115,7 @@ export class Repo {
         status: projectStatusSchema.enum.rendering,
         failureCode: null,
         ...(fieldValues && { fieldValues }),
+        ...(overlayConfig && { overlayConfig }),
       },
       { returnDocument: "after" }
     ).exec();

@@ -8,6 +8,7 @@ export type {
   Project as ProjectResponse,
   ProjectStatus,
   PublicProject as PublicProjectResponse,
+  RequestRenderBody,
   UpdateOverlayBody,
 } from "@creator/shared";
 

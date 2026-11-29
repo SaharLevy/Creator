@@ -466,7 +466,7 @@ Each character goes out with `faceUrl`, the face panel of its current sheet as a
 
 This is the free path. If the request tries to change a field marked `diegetic` on a project that already has a video, the server refuses with `diegetic_change` and the client calls `/render` instead. Enforce it server-side, never in React: the free-versus-paid boundary is a business rule, and a business rule living only in the frontend is one anyone can bypass with curl.
 
-`POST /projects/:id/render` takes an optional `fieldValues` body for exactly that case. The answers are saved in the same write that claims the project for rendering, so a diegetic value is stored only together with the render that pays for it.
+`POST /projects/:id/render` takes an optional `fieldValues` body for exactly that case. The answers are saved in the same write that claims the project for rendering, so a diegetic value is stored only together with the render that pays for it. An optional `overlayConfig` rides on the same write: a new font picked together with a new note is what the worker draws the text in when the video comes back, even if the page that asked is gone.
 
 On a draft the overlay route only saves. Once there is a master it claims the project as `rendering` and creates a **re-export job**: a render job with one FFmpeg step and no vendor call, on its own `reexport` queue. The client polls `/status` exactly as for a render. A failed redraw marks the project `failed` (`ffmpeg_error`); the previous export stays where it was and the share link keeps working.
 
@@ -492,7 +492,7 @@ Vendors retry when they don't get a fast 200 — including when your handler suc
 /api/characters  GET / · POST / · PATCH /:id · DELETE /:id
                  POST /:id/regenerate  ← a new sheet, charged
 /api/projects    GET / · POST / · GET /:id · PATCH /:id
-                 POST /:id/render      ← costs credits; optional fieldValues
+                 POST /:id/render      ← costs credits; optional fieldValues, overlayConfig
                  PATCH /:id/overlay    ← free, 409 on diegetic; redraws via a re-export job
                  GET /:id/status · GET /:id/download · DELETE /:id
                  GET /files/:token     ← dev only, ENABLE_DEV_DOWNLOAD
