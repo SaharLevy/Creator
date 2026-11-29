@@ -12,6 +12,7 @@ import { copyShareLink } from "../../common/copyShareLink";
 import { errorKey } from "../../common/errorKey";
 import { paths } from "../../common/paths";
 import { timeAgo } from "../../common/timeAgo";
+import { EditVideo } from "./components/EditVideo/EditVideo";
 import { Player } from "./components/Player/Player";
 import {
   Columns,
@@ -21,6 +22,7 @@ import {
   Screen,
   Send,
   ShareRow,
+  Side,
   Title,
   Watch,
 } from "./VideoPage.style";
@@ -33,6 +35,10 @@ import {
  * the new video loads on its own once the change lands. A first render
  * still running turns into the player when it finishes; a project with no
  * video and nothing running is made on its template page, from My videos.
+ * Its words and look are changed below the link, while it has text drawn on
+ * top and its template is live at the version it was made from: the server
+ * checks answers against that version's fields, and which ones are painted
+ * in decides the price.
  */
 export function VideoPage() {
   const { t, i18n } = useTranslation();
@@ -83,8 +89,8 @@ export function VideoPage() {
     );
   }
 
-  const title =
-    templates.data?.find((tpl) => tpl._id === project.templateId)?.title ?? t("myVideos.untitled");
+  const template = templates.data?.find((tpl) => tpl._id === project.templateId);
+  const title = template?.title ?? t("myVideos.untitled");
   const label = characters.data?.find((c) => c._id === project.characterIds[0])?.label;
   const when = timeAgo(project.createdAt, i18n.language);
   const shareUrl = shareHref(project.shareSlug);
@@ -119,31 +125,42 @@ export function VideoPage() {
           )}
         </Watch>
 
-        <Send aria-labelledby="send-title">
-          <h2 id="send-title">{t("video.send")}</h2>
-          <ShareRow>
-            <TextField
-              value={shareUrl}
-              onFocus={(event) => event.target.select()}
-              slotProps={{ htmlInput: { readOnly: true, "aria-label": t("video.shareLink") } }}
-            />
-            <Button variant="contained" onClick={() => copyShareLink(project.shareSlug)}>
-              {t("video.copy")}
-            </Button>
-            <Button
-              variant="outlined"
-              color="inherit"
-              component="a"
-              href={downloadHref(id)}
+        <Side>
+          <Send aria-labelledby="send-title">
+            <h2 id="send-title">{t("video.send")}</h2>
+            <ShareRow>
+              <TextField
+                value={shareUrl}
+                onFocus={(event) => event.target.select()}
+                slotProps={{ htmlInput: { readOnly: true, "aria-label": t("video.shareLink") } }}
+              />
+              <Button variant="contained" onClick={() => copyShareLink(project.shareSlug)}>
+                {t("video.copy")}
+              </Button>
+              <Button
+                variant="outlined"
+                color="inherit"
+                component="a"
+                href={downloadHref(id)}
+                disabled={changing}
+              >
+                {t("video.download")}
+              </Button>
+            </ShareRow>
+            <Typography variant="body2" color="text.secondary">
+              {t("video.shareNote")}
+            </Typography>
+          </Send>
+          {template && template.version === project.templateVersion && project.overlayConfig && (
+            <EditVideo
+              key={`${project._id}:${project.updatedAt}`}
+              project={project}
+              template={template}
+              overlayConfig={project.overlayConfig}
               disabled={changing}
-            >
-              {t("video.download")}
-            </Button>
-          </ShareRow>
-          <Typography variant="body2" color="text.secondary">
-            {t("video.shareNote")}
-          </Typography>
-        </Send>
+            />
+          )}
+        </Side>
       </Columns>
     </Page>
   );

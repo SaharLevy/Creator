@@ -1,6 +1,5 @@
 import {
   type CreateProjectBody,
-  type FieldValues,
   type ObjectIdString,
   type Project,
   projectListSchema,
@@ -8,8 +7,10 @@ import {
   projectStatusSchema,
   type RenderJobStatus,
   type RenderJobStatusResponse,
+  type RequestRenderBody,
   renderJobStatusResponseSchema,
   renderJobStatusSchema,
+  type UpdateOverlayBody,
 } from "@creator/shared";
 import { type QueryClient, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiHref, request } from "../common/api";
@@ -162,18 +163,30 @@ export function create(body: CreateProjectBody): Promise<Project> {
  * The paid call. Answers 202 with the job's status. A second call on the
  * same project while it renders is refused (`render_in_progress`) before
  * any charge, which is what makes a retry on the same project safe.
+ * `overlayConfig` is the look the new video's text is drawn in; left out,
+ * the stored one is kept.
  */
 export function requestRender({
   id,
-  fieldValues,
-}: {
-  id: ObjectIdString;
-  fieldValues: FieldValues;
-}): Promise<RenderJobStatusResponse> {
+  ...body
+}: RequestRenderBody & { id: ObjectIdString }): Promise<RenderJobStatusResponse> {
   return request(`/api/projects/${id}/render`, renderJobStatusResponseSchema, {
     method: "POST",
-    data: { fieldValues },
+    data: body,
   });
+}
+
+/**
+ * The free call: the text's look and the `overlay` answers, redrawn over
+ * the video in a few seconds. The project comes back `rendering` until the
+ * new file lands. A changed `diegetic` answer is refused (`diegetic_change`):
+ * that one goes to `requestRender`.
+ */
+export function updateOverlay({
+  id,
+  ...body
+}: UpdateOverlayBody & { id: ObjectIdString }): Promise<Project> {
+  return request(`/api/projects/${id}/overlay`, projectSchema, { method: "PATCH", data: body });
 }
 
 export function findStatus(id: ObjectIdString): Promise<RenderJobStatusResponse> {
