@@ -868,9 +868,11 @@ export class Manager {
    * Draws the text over this job's master and makes the result the
    * project's video: master, export and poster are pointed at in one write,
    * so the project never names a master whose export wasn't made. The files
-   * go under the job's own folder, as the master does: a stale worker whose
-   * `setOutputs` is refused can't overwrite the video the project points
-   * at. Superseded files stay until the project is deleted.
+   * go under the job's own folder, as the master does: a stale worker of
+   * another job, whose `setOutputs` is refused, can't overwrite the video
+   * the project points at. The export and poster this one replaced are
+   * deleted at once: a share page still playing them fails until reloaded,
+   * and a reload shows the new video.
    */
   private static async collectFfmpeg(
     job: VideoJobDoc,
@@ -904,15 +906,34 @@ export class Manager {
       storage.putFile(exportKey, exportPath, "video/mp4"),
       storage.putFile(posterKey, posterPath, "image/jpeg"),
     ]);
-    const saved = await ProjectRepo.setOutputs(
+    const previous = await ProjectRepo.setOutputs(
       project._id,
       job._id,
       { masterKey, exportKey, posterKey },
       { fieldValues: answers.fieldValues, overlayConfig: style }
     );
-    if (!saved)
+    if (previous) {
+      await Manager.deleteReplaced(previous, [exportKey, posterKey]);
+    } else {
       console.error(`Job ${job._id} no longer holds project ${project._id}; outputs not saved`);
+    }
     await Manager.completeStep(job, step, { artifactKey: exportKey });
+  }
+
+  /**
+   * The export and poster a new pair replaced. A re-collect of the same job
+   * replaced its own keys, which are kept. Logged, not thrown: the new video
+   * is already saved, and a leftover file goes with the project's folder.
+   */
+  private static async deleteReplaced(previous: ProjectDoc, kept: string[]): Promise<void> {
+    const replaced = [previous.exportKey, previous.posterKey].filter(
+      (key): key is string => !!key && !kept.includes(key)
+    );
+    try {
+      await Promise.all(replaced.map((key) => getStorage().delete(key)));
+    } catch (err) {
+      console.error(`Project ${previous._id}: replaced files not deleted: ${messageOf(err)}`);
+    }
   }
 
   /**

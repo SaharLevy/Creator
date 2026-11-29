@@ -288,7 +288,7 @@ describe("updateOverlay", () => {
       job._id,
       {
         masterKey: `projects/${project._id}/${job._id}/master.mp4`,
-        exportKey: `projects/${project._id}/export.mp4`,
+        exportKey: `projects/${project._id}/${job._id}/export.mp4`,
       },
       { fieldValues: project.fieldValues, overlayConfig: project.overlayConfig ?? null }
     );
