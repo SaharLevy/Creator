@@ -870,9 +870,9 @@ export class Manager {
    * so the project never names a master whose export wasn't made. The files
    * go under the job's own folder, as the master does: a stale worker of
    * another job, whose `setOutputs` is refused, can't overwrite the video
-   * the project points at. The export and poster this one replaced are
-   * deleted at once: a share page still playing them fails until reloaded,
-   * and a reload shows the new video.
+   * the project points at. The files this one replaced are deleted at once:
+   * a share page still playing them fails until reloaded, and a reload
+   * shows the new video.
    */
   private static async collectFfmpeg(
     job: VideoJobDoc,
@@ -913,7 +913,7 @@ export class Manager {
       { fieldValues: answers.fieldValues, overlayConfig: style }
     );
     if (previous) {
-      await Manager.deleteReplaced(previous, [exportKey, posterKey]);
+      await Manager.deleteReplaced(previous, [masterKey, exportKey, posterKey]);
     } else {
       console.error(`Job ${job._id} no longer holds project ${project._id}; outputs not saved`);
     }
@@ -921,13 +921,18 @@ export class Manager {
   }
 
   /**
-   * The export and poster a new pair replaced. A re-collect of the same job
-   * replaced its own keys, which are kept. Logged, not thrown: the new video
-   * is already saved, and a leftover file goes with the project's folder.
+   * The files new outputs replaced. A redraw keeps the master it drew on,
+   * and a re-collect of the same job replaced its own keys: both are kept.
+   * A paid re-render's old master goes too, since it holds the user's face
+   * and nothing points at it. Only keys in the project's own folder: a
+   * master that is the template's shared footage is never deleted. Logged,
+   * not thrown: the new video is already saved, and a leftover file goes
+   * with the project's folder.
    */
   private static async deleteReplaced(previous: ProjectDoc, kept: string[]): Promise<void> {
-    const replaced = [previous.exportKey, previous.posterKey].filter(
-      (key): key is string => !!key && !kept.includes(key)
+    const folder = `projects/${previous._id}/`;
+    const replaced = [previous.masterKey, previous.exportKey, previous.posterKey].filter(
+      (key): key is string => !!key && key.startsWith(folder) && !kept.includes(key)
     );
     try {
       await Promise.all(replaced.map((key) => getStorage().delete(key)));
