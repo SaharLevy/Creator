@@ -64,9 +64,16 @@ export const Meta = styled("p")(({ theme }) => ({
   color: theme.palette.text.secondary,
 }));
 
-export const Send = styled("section")(({ theme }) => ({
+/** Sending above changing, as on the mockup. */
+export const Side = styled("div")(({ theme }) => ({
   flex: "999 1 560px",
   minWidth: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: theme.spacing(5),
+}));
+
+export const Send = styled("section")(({ theme }) => ({
   display: "flex",
   flexDirection: "column",
   gap: theme.spacing(1.75),

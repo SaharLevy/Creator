@@ -222,7 +222,9 @@
     "character_not_found": "This character no longer exists.",
     "character_has_sheet": "This character already has a sheet. Make a new character to use other photos.",
     "consent_outdated": "The consent text has changed. Reload the page and accept it again.",
-    "asset_not_found": "One of these photos is gone. Remove it and add it again."
+    "asset_not_found": "One of these photos is gone. Remove it and add it again.",
+    "render_in_progress": "This video is already being changed. Wait for it to finish.",
+    "diegetic_change": "Some of these words are painted into the scene, so changing them makes a new video."
   },
   "video": {
     "back": "My videos",
@@ -235,6 +237,43 @@
     "shareNote": "Anyone with the link can watch. It stays the same when you change the words.",
     "notMade": "This video isn't made yet. Finish it from My videos.",
     "notFound": "There is no video at this address.",
-    "firstMaking": "Your video is being made. It shows here when it is ready, in a few minutes."
+    "firstMaking": "Your video is being made. It shows here when it is ready, in a few minutes.",
+    "edit": {
+      "title": "Change the words",
+      "kind": {
+        "overlay": "Free to change",
+        "diegetic": "Painted into the scene"
+      },
+      "diegeticHint": "Changing this makes a new video, because it is part of the footage. {{length}} / {{max}}",
+      "font": "Font",
+      "fonts": {
+        "playfair": "Classic",
+        "great-vibes": "Script",
+        "montserrat": "Clean",
+        "bebas-neue": "Bold"
+      },
+      "sample": "Aa",
+      "color": "Text colour",
+      "colors": {
+        "current": "Current colour",
+        "white": "White",
+        "cream": "Cream",
+        "gold": "Gold",
+        "coral": "Coral",
+        "ink": "Ink"
+      },
+      "position": "Where the text sits",
+      "positions": {
+        "upper-third": "Top",
+        "centre": "Middle",
+        "lower-third": "Bottom"
+      },
+      "free": "Save changes · free",
+      "freeNote": "Ready in a few seconds.",
+      "paid_one": "Make a new video · {{count}} credit",
+      "paid_other": "Make a new video · {{count}} credits",
+      "keepOld": "Keep the old words",
+      "paidNote": "These words are painted into the scene, so this one costs a new video. Takes a few minutes. Your share link stays the same."
+    }
   }
 }
