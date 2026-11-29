@@ -46,7 +46,7 @@ const { Manager } = await import("../../src/renderJobs/manager.js");
 const { Repo: JobRepo } = await import("../../src/renderJobs/repo.js");
 const { Repo: StepRepo } = await import("../../src/renderSteps/repo.js");
 const { DiskStorage } = await import("../../src/storage/disk.js");
-const { setStorage } = await import("../../src/storage/index.js");
+const { getStorage, setStorage } = await import("../../src/storage/index.js");
 const { Template } = await import("../../src/templates/model.js");
 const { Project } = await import("../../src/projects/model.js");
 const { Repo: TemplateRepo } = await import("../../src/templates/repo.js");
@@ -288,7 +288,9 @@ describe("re-export", () => {
 
   it("redraws the master with the new look and words, and completes the project", async () => {
     const { project, step } = await reExportQueued();
-    expect((await ProjectRepo.findById(project._id, userId)).status).toBe("rendering");
+    const claimed = await ProjectRepo.findById(project._id, userId);
+    expect(claimed.status).toBe("rendering");
+    expect(claimed.exportKey && claimed.posterKey).toBeTruthy();
 
     await Manager.collectStep(step._id);
     await Manager.runNextStep(step.jobId);
@@ -300,6 +302,8 @@ describe("re-export", () => {
     expect(done.fieldValues.get("name")).toBe("Noa");
     expect(done.overlayConfig).toMatchObject(look);
     expect(done.pending).toBeNull();
+    expect(await getStorage().exists(String(claimed.exportKey))).toBe(false);
+    expect(await getStorage().exists(String(claimed.posterKey))).toBe(false);
   });
 
   it("draws the same answers when the redraw is collected again after its outputs were saved", async () => {
@@ -322,6 +326,7 @@ describe("re-export", () => {
     expect(done.status).toBe("complete");
     expect(done.fieldValues.get("name")).toBe("Noa");
     expect(done.overlayConfig).toMatchObject(look);
+    expect(await getStorage().exists(String(done.exportKey))).toBe(true);
   });
 
   it("leaves a newer claim's pending change alone when a stale redraw is collected", async () => {
@@ -332,11 +337,18 @@ describe("re-export", () => {
       { activeJobId: new Types.ObjectId(), pending: { fieldValues: { name: "Dana" } } }
     );
 
+    const before = await ProjectRepo.findById(project._id, userId);
+    const putFile = jest.spyOn(getStorage(), "putFile");
+
     await Manager.collectStep(step._id);
 
     const after = await ProjectRepo.findById(project._id, userId);
     expect(after.pending?.fieldValues?.get("name")).toBe("Dana");
     expect(after.fieldValues.get("name")).not.toBe("Noa");
+    const keys = putFile.mock.calls.map(([key]) => key);
+    expect(keys).toContain(`projects/${project._id}/${step.jobId}/export.mp4`);
+    expect(keys).not.toContain(before.exportKey);
+    expect(await getStorage().exists(String(before.exportKey))).toBe(true);
   });
 
   it("sends the vendor the pending diegetic answer, not the one the video shows", async () => {

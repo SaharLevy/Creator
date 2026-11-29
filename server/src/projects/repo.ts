@@ -202,6 +202,8 @@ export class Repo {
    * they never disagree. Only for the job that holds the claim: a slow
    * worker whose job was already finished by a re-collect must not wipe the
    * `pending` of a render or redraw claimed since. `null` means that.
+   * Returns the project as it was, so the caller can delete the files it
+   * replaced.
    */
   static setOutputs(
     id: Types.ObjectId,
@@ -212,7 +214,7 @@ export class Repo {
     return Project.findOneAndUpdate(
       { _id: id, activeJobId: jobId, status: projectStatusSchema.enum.rendering },
       { ...outputs, fieldValues, overlayConfig, pending: null },
-      { returnDocument: "after" }
+      { returnDocument: "before" }
     ).exec();
   }
 
