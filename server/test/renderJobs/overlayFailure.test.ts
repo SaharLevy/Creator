@@ -330,6 +330,19 @@ describe("re-export", () => {
     expect(await getStorage().exists(String(done.exportKey))).toBe(true);
   });
 
+  it("keeps a failed job's files when the project already points at them", async () => {
+    const { project, step } = await reExportQueued();
+    jest.spyOn(StepRepo, "markCompleted").mockRejectedValueOnce(new Error("mongo blip"));
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await Manager.collectStep(step._id);
+
+    await Manager.failJob(await JobRepo.findById(step.jobId), "stalled", null);
+
+    const after = await ProjectRepo.findById(project._id, userId);
+    expect(after.exportKey).toContain(`/${step.jobId}/`);
+    expect(await getStorage().exists(String(after.exportKey))).toBe(true);
+  });
+
   it("leaves a newer claim's pending change alone when a stale redraw is collected", async () => {
     const { project, step } = await reExportQueued();
     jest.spyOn(console, "error").mockImplementation(() => {});
@@ -413,6 +426,10 @@ describe("re-export", () => {
     expect(failed.fieldValues.get("name")).toBe("Noam");
     expect(failed.overlayConfig?.position).toBe(overlayPositionSchema.enum["lower-third"]);
     expect(failed.pending).toBeNull();
+    expect(await getStorage().exists(String(goodMaster))).toBe(true);
+    expect(
+      await getStorage().exists(`projects/${first.project._id}/${second._id}/master.mp4`)
+    ).toBe(false);
 
     exportFailure = null;
     await ProjectManager.updateOverlay(first.project._id, userId, { overlayConfig: look });

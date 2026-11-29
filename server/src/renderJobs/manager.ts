@@ -577,8 +577,28 @@ export class Manager {
         refused ? characterStatusSchema.enum.rejected : characterStatusSchema.enum.failed
       );
     }
+    if (job.kind === renderJobKindSchema.enum.render) await Manager.deleteFailedFiles(job);
     if (failed.creditsHeld > 0) {
       await LedgerManager.refund(failed.userId, { jobId: failed._id, credits: failed.creditsHeld });
+    }
+  }
+
+  /**
+   * A failed video job's own folder: a master holds the user's face, and
+   * the project never pointed at it. Kept if it did — a job can fail after
+   * its outputs were saved. After the project shows the failure, so no
+   * `setOutputs` of this job can land in between; before the refund, which
+   * may throw. Never throws: logged, since the failure is recorded and a
+   * leftover goes with the project's folder.
+   */
+  private static async deleteFailedFiles(job: VideoJobDoc): Promise<void> {
+    const folder = `projects/${job.projectId}/${job._id}/`;
+    try {
+      const project = await ProjectRepo.findForJob(job.projectId);
+      const keys = [project.masterKey, project.exportKey, project.posterKey];
+      if (!keys.some((key) => key?.startsWith(folder))) await getStorage().deletePrefix(folder);
+    } catch (err) {
+      console.error(`Job ${job._id}: failed job's files not deleted: ${messageOf(err)}`);
     }
   }
 
