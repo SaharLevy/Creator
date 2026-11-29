@@ -304,6 +304,7 @@ describe("re-export", () => {
     expect(done.pending).toBeNull();
     expect(await getStorage().exists(String(claimed.exportKey))).toBe(false);
     expect(await getStorage().exists(String(claimed.posterKey))).toBe(false);
+    expect(await getStorage().exists(String(claimed.masterKey))).toBe(true);
   });
 
   it("draws the same answers when the redraw is collected again after its outputs were saved", async () => {
@@ -429,6 +430,8 @@ describe("re-export", () => {
     await Manager.collectStep(first.step._id);
     await Manager.runNextStep(first.job._id);
 
+    const { masterKey: oldMaster } = await ProjectRepo.findById(first.project._id, userId);
+    expect(oldMaster).toBeTruthy();
     await ProjectManager.requestRender(first.project._id, userId, update);
     const [second] = await JobRepo.listByProject(first.project._id);
     if (!second) throw new Error("no second job");
@@ -441,7 +444,10 @@ describe("re-export", () => {
     await Manager.runNextStep(second._id);
 
     expect(lastExport?.overlay).toEqual({ line1: "Noa", line2: "", ...look });
-    expect((await ProjectRepo.findById(first.project._id, userId)).status).toBe("complete");
+    const done = await ProjectRepo.findById(first.project._id, userId);
+    expect(done.status).toBe("complete");
+    expect(await getStorage().exists(String(oldMaster))).toBe(false);
+    expect(await getStorage().exists(String(done.masterKey))).toBe(true);
   });
 
   it("fails the project as ffmpeg_error when the redraw fails", async () => {
