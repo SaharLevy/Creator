@@ -4,7 +4,12 @@ import { copyFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { characterConsent, overlayFontSchema, overlayPositionSchema } from "@creator/shared";
+import {
+  characterConsent,
+  failureCodeSchema,
+  overlayFontSchema,
+  overlayPositionSchema,
+} from "@creator/shared";
 import { jest } from "@jest/globals";
 import { Types } from "mongoose";
 import type { FinalizeJob, RendersJob } from "../../src/config/queues.js";
@@ -336,7 +341,7 @@ describe("re-export", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     await Manager.collectStep(step._id);
 
-    await Manager.failJob(await JobRepo.findById(step.jobId), "stalled", null);
+    await Manager.failJob(await JobRepo.findById(step.jobId), failureCodeSchema.enum.stalled, null);
 
     const after = await ProjectRepo.findById(project._id, userId);
     expect(after.exportKey).toContain(`/${step.jobId}/`);

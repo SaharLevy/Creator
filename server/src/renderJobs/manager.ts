@@ -570,14 +570,18 @@ export class Manager {
     );
     if (!failed) return;
     if (job.kind === renderJobKindSchema.enum.render) {
-      await ProjectRepo.setStatus(job.projectId, projectStatusSchema.enum.failed, code);
+      const project = await ProjectRepo.setStatus(
+        job.projectId,
+        projectStatusSchema.enum.failed,
+        code
+      );
+      if (project) await Manager.deleteFailedFiles(job, project);
     } else {
       await CharacterRepo.setStatus(
         job.characterId,
         refused ? characterStatusSchema.enum.rejected : characterStatusSchema.enum.failed
       );
     }
-    if (job.kind === renderJobKindSchema.enum.render) await Manager.deleteFailedFiles(job);
     if (failed.creditsHeld > 0) {
       await LedgerManager.refund(failed.userId, { jobId: failed._id, credits: failed.creditsHeld });
     }
@@ -589,12 +593,12 @@ export class Manager {
    * its outputs were saved. After the project shows the failure, so no
    * `setOutputs` of this job can land in between; before the refund, which
    * may throw. Never throws: logged, since the failure is recorded and a
-   * leftover goes with the project's folder.
+   * leftover goes with the project's folder. `project` is as `setStatus`
+   * left it; a deleted project took the folder with it.
    */
-  private static async deleteFailedFiles(job: VideoJobDoc): Promise<void> {
+  private static async deleteFailedFiles(job: VideoJobDoc, project: ProjectDoc): Promise<void> {
     const folder = `projects/${job.projectId}/${job._id}/`;
     try {
-      const project = await ProjectRepo.findForJob(job.projectId);
       const keys = [project.masterKey, project.exportKey, project.posterKey];
       if (!keys.some((key) => key?.startsWith(folder))) await getStorage().deletePrefix(folder);
     } catch (err) {
