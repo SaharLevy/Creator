@@ -139,6 +139,8 @@ describe("POST /api/webhooks/stripe", () => {
     await fund(userId, 0);
   });
 
+  afterEach(() => jest.restoreAllMocks());
+
   it("credits a paid checkout once, even when Stripe delivers it twice", async () => {
     await deliver(checkoutCompleted()).expect(200);
     await deliver(checkoutCompleted()).expect(200);

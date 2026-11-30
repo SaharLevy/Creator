@@ -1,11 +1,14 @@
 import Stripe from "stripe";
 
+/** Re-exported so the rest of `billing/` never imports the SDK itself. */
+export type StripeEvent = Stripe.Event;
+
 let client: Stripe | undefined;
 
 /**
  * The one Stripe client, made on first use: a server without
  * `STRIPE_SECRET_KEY` still starts (dev runs on dev credits) and fails only
- * when someone tries to buy. Only `billing/` imports the Stripe SDK.
+ * when someone tries to buy. This file is the only importer of the Stripe SDK.
  */
 export function stripe(): Stripe {
   if (!client) {
@@ -23,7 +26,7 @@ export function stripe(): Stripe {
  * by the time the session completes, so `async_payment_succeeded` never
  * comes.
  */
-export function paidCheckoutOf(event: Stripe.Event): Stripe.Checkout.Session | null {
+export function paidCheckoutOf(event: StripeEvent): Stripe.Checkout.Session | null {
   if (event.type !== "checkout.session.completed") return null;
   return event.data.object.payment_status === "paid" ? event.data.object : null;
 }

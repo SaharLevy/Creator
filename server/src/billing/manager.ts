@@ -1,9 +1,8 @@
 import { errorCodeSchema, objectIdString } from "@creator/shared";
 import { Types } from "mongoose";
-import type Stripe from "stripe";
 import { Manager as CreditLedgerManager } from "../creditLedger/manager.js";
-import { NotFoundError } from "../utils/customErrors.js";
-import { paidCheckoutOf, stripe } from "./stripe.js";
+import { NotFoundError, UnauthorizedError } from "../utils/customErrors.js";
+import { paidCheckoutOf, type StripeEvent, stripe } from "./stripe.js";
 import type { CheckoutSession, CreditPack } from "./types.js";
 
 /**
@@ -65,11 +64,12 @@ export class Manager {
    * A missing secret throws instead: answering every delivery with a 401
    * would hide a config error behind "bad signature".
    */
-  static verifyStripeWebhook(rawBody: Buffer, signature: string | undefined): Stripe.Event | null {
+  static verifyStripeWebhook(rawBody: Buffer, signature: string | undefined): StripeEvent | null {
     const secret = process.env.STRIPE_WEBHOOK_SECRET;
     if (!secret) throw new Error("STRIPE_WEBHOOK_SECRET is not set");
+    const client = stripe();
     try {
-      return stripe().webhooks.constructEvent(rawBody, signature ?? "", secret);
+      return client.webhooks.constructEvent(rawBody, signature ?? "", secret);
     } catch {
       return null;
     }
@@ -81,9 +81,12 @@ export class Manager {
    * link, the dashboard): logged and answered 200, since no retry would
    * change it. One of ours with a bad user id or amount throws: the money
    * is taken, so a 500 makes Stripe retry and shows the failure in its
-   * dashboard instead of dropping it. Safe to repeat, because `purchase` is.
+   * dashboard instead of dropping it. A user who isn't in this database
+   * becomes a plain error for the same reason; `addCredits` would make it a
+   * 401, which reads like a bad signature. Safe to repeat, because
+   * `purchase` is.
    */
-  static async onStripeEvent(event: Stripe.Event): Promise<void> {
+  static async onStripeEvent(event: StripeEvent): Promise<void> {
     const session = paidCheckoutOf(event);
     if (!session) return;
     if (!session.metadata?.packId) {
@@ -93,6 +96,11 @@ export class Manager {
     const userId = objectIdString.safeParse(session.client_reference_id);
     if (!userId.success) throw new Error(`Checkout ${session.id} has no valid user id`);
     const credits = Number(session.metadata.credits);
-    await CreditLedgerManager.purchase(new Types.ObjectId(userId.data), credits, session.id);
+    try {
+      await CreditLedgerManager.purchase(new Types.ObjectId(userId.data), credits, session.id);
+    } catch (err) {
+      if (!(err instanceof UnauthorizedError)) throw err;
+      throw new Error(`Checkout ${session.id} names user ${userId.data}, who is not here`);
+    }
   }
 }
