@@ -3,8 +3,9 @@ import { model, Schema } from "mongoose";
 
 /**
  * Append-only: never update a row, never delete one. `delta` is a change,
- * not a total; the balance is the sum. `stripePaymentId` is unique and
- * sparse — Stripe delivers the same webhook more than once, and the second
+ * not a total; the balance is the sum. `stripePaymentId` holds the Checkout
+ * Session id (`cs_...`), not a charge id; a refund or dispute handler looks
+ * the session up to find the charge. It is unique and sparse — Stripe delivers the same webhook more than once, and the second
  * insert failing is the duplicate guard. It has no default on purpose: a
  * sparse index skips a missing field but indexes a stored null, so every
  * non-Stripe row would collide with the first.

@@ -50,6 +50,7 @@
       "includes": [
         "**/server/src/**",
         "!**/server/src/video/**",
+        "!**/server/src/billing/stripe.ts",
         "!**/server/src/config/**",
         "!**/server/src/webhooks/**"
       ]

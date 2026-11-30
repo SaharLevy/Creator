@@ -82,3 +82,15 @@ describe("settle", () => {
     expect(await balance()).toBe(90);
   });
 });
+
+describe("purchase", () => {
+  it("credits a Stripe payment once, however many times it is delivered", async () => {
+    await LedgerEntry.init();
+    await fund(userId, 0);
+    expect(await Manager.purchase(userId, 40, "cs_test_1")).toBe(true);
+    expect(await Manager.purchase(userId, 40, "cs_test_1")).toBe(false);
+    expect(await balance()).toBe(40);
+    const rows = await LedgerEntry.find({ userId }).exec();
+    expect(rows).toMatchObject([{ delta: 40, reason: "purchase", stripePaymentId: "cs_test_1" }]);
+  });
+});

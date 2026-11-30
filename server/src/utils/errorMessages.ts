@@ -37,4 +37,5 @@ export const errorMessages: Record<ErrorCode, string> = {
   export_not_ready: "The video is not ready yet",
   field_unknown: "This template has no such field",
   diegetic_change: "That text is part of the video; changing it needs a new render",
+  pack_not_found: "Credit pack not found",
 };
