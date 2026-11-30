@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { FakeProvider } from "./fake.js";
 import { FalProvider } from "./fal.js";
 import { providerNameSchema, type VideoProvider } from "./provider.js";
@@ -12,7 +14,8 @@ export {
 
 /**
  * The one instance the rest of the app talks to. `VIDEO_PROVIDER` names the
- * adapter; `fake` needs no key and is what tests and dry runs use. Resolved
+ * adapter; `fake` needs no key and is what tests and dry runs use, and its
+ * sheets come back as the image at `FAKE_SHEET_PATH` when set. Resolved
  * lazily so importing this module in a test never demands a vendor key.
  */
 let instance: VideoProvider | null = null;
@@ -42,7 +45,11 @@ function createProvider(name: string): VideoProvider {
       if (!key) throw new Error("VENDOR_API_KEY is not set");
       return new FalProvider(key);
     }
-    case providerNameSchema.enum.fake:
-      return new FakeProvider();
+    case providerNameSchema.enum.fake: {
+      const fake = new FakeProvider();
+      const sheet = process.env.FAKE_SHEET_PATH;
+      if (sheet) fake.sheetUrl = pathToFileURL(resolve(sheet)).href;
+      return fake;
+    }
   }
 }

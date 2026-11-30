@@ -14,7 +14,8 @@
     "test:watch": "npm test -- --watch",
     "spike:fal": "node --disable-warning=ExperimentalWarning --experimental-strip-types --env-file-if-exists=../.env scripts/spike-fal.ts",
     "probe:moderation": "node --disable-warning=ExperimentalWarning --experimental-strip-types --env-file-if-exists=../.env scripts/probe-moderation.ts",
-    "smoke": "tsx --env-file-if-exists=../.env scripts/smoke-pipeline.ts"
+    "smoke": "tsx --env-file-if-exists=../.env scripts/smoke-pipeline.ts",
+    "dry-run": "tsx --env-file-if-exists=../.env scripts/dry-run.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1131.0",
