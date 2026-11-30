@@ -500,9 +500,9 @@ Vendors retry when they don't get a fast 200 — including when your handler suc
                  GET /files/:token     ← dev only, ENABLE_DEV_DOWNLOAD
 /s/:shareSlug    server-rendered public page
 /api/share/:slug public project json
-/api/billing     packs · checkout-session · ledger · webhooks/stripe
-/api/credits     POST /dev-grant       ← dev only, ENABLE_DEV_CREDITS; +100 until Stripe
-/api/webhooks    POST /vendor          ← signature verified, idempotent
+/api/billing     GET /packs · POST /checkout-session  ← Stripe hosted checkout
+/api/credits     POST /dev-grant       ← dev only, ENABLE_DEV_CREDITS; +100, no Stripe keys
+/api/webhooks    POST /vendor · POST /stripe  ← signature verified, idempotent
 ```
 
 ### Middleware order
@@ -531,9 +531,7 @@ Each costs hours, and each fails in a way that doesn't point at the cause.
 Stripe signs the exact bytes it sent, and verification recomputes that signature over the raw body. If `express.json()` has already parsed and thrown away the original bytes, the signature never matches. Every webhook fails, so purchases succeed in Stripe and credits never appear in your database.
 
 ```
-app.post('/api/billing/webhooks/stripe',
-  express.raw({ type: 'application/json' }),
-  stripeWebhookHandler);
+app.use('/api/webhooks', webhooksRouter);   // /stripe and /vendor, express.raw() each
 
 app.use(express.json());   // everything else, after
 ```

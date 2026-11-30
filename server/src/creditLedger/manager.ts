@@ -71,6 +71,39 @@ export class Manager {
   }
 
   /**
+   * Adds a paid pack's credits under `purchase`. Safe to repeat: Stripe
+   * delivers the same event more than once, and the unique `stripePaymentId`
+   * index rejects a second row, which aborts that call's transaction before
+   * its balance write. False when it was already credited. Same amount
+   * guard as `grant`.
+   */
+  static async purchase(
+    userId: Types.ObjectId,
+    credits: number,
+    stripePaymentId: string
+  ): Promise<boolean> {
+    if (!Number.isInteger(credits) || credits < 1) {
+      throw new Error(`Refusing to credit a purchase of ${credits} credits`);
+    }
+    const entry = {
+      userId,
+      delta: credits,
+      reason: ledgerReasonSchema.enum.purchase,
+      stripePaymentId,
+    };
+    try {
+      await inTransaction(async (session) => {
+        await Repo.create(entry, session);
+        await UserRepo.addCredits(userId, credits, session);
+      });
+    } catch (err) {
+      if (isDuplicateKeyError(err, "stripePaymentId")) return false;
+      throw err;
+    }
+    return true;
+  }
+
+  /**
    * Gives a charge back in full. Safe to repeat: the unique `{ jobId, reason }`
    * index rejects a second refund row for the same job, which aborts that
    * call's transaction before its balance write. False when it was already

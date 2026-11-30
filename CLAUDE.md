@@ -65,7 +65,8 @@ Vertical slices, one folder per model. **No controller layer.**
 
 Six files per model: `router.ts` `manager.ts` `repo.ts` `model.ts` `types.ts`
 `validation.ts`. Models with no public routes (`renderJobs`, `renderSteps`,
-`creditLedger`) get five — no `router.ts`. A route that exists only in dev
+`creditLedger`) get five — no `router.ts`. `billing/` is the reverse: routes
+but no collection (a purchase is a ledger row), so no `model.ts` or `repo.ts`. A route that exists only in dev
 goes in the slice's `devRouter.ts` (`assetsDevRouter`), mounted in `app.ts`
 behind an explicit `ENABLE_DEV_*` flag, never `NODE_ENV`. Dev stand-in logic
 lives in the dev adapter it imitates (`DiskStorage`), not in the manager.
@@ -145,9 +146,10 @@ too expensive for a solo pre-MVP project.
 
 ## Rules that are easy to break
 
-- **Only `server/src/video/` imports a vendor SDK.** Two vendors have already
-  fallen through mid-build; assume a third will. Everything else goes through
-  the `VideoProvider` interface.
+- **Only `server/src/video/` imports a video vendor SDK.** Two vendors have
+  already fallen through mid-build; assume a third will. Everything else goes
+  through the `VideoProvider` interface. Stripe is the one other SDK, and only
+  `server/src/billing/stripe.ts` imports it.
 - **Nothing vendor-related in `shared/`.** The client imports that package.
 - **Webhook routes mount before `express.json()`.** Stripe and the video vendor
   sign the raw body; parsing and re-serializing breaks the signature.

@@ -32,3 +32,9 @@ export const creditPackSchema = z.object({
   priceUsd: z.number().positive(),
 });
 export type CreditPack = z.infer<typeof creditPackSchema>;
+
+/** Where the browser goes to pay: Stripe's hosted checkout page. */
+export const checkoutSessionSchema = z.object({
+  url: z.url(),
+});
+export type CheckoutSession = z.infer<typeof checkoutSessionSchema>;

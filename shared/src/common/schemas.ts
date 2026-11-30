@@ -77,6 +77,7 @@ export const errorCodeSchema = z.enum([
   "export_not_ready",
   "field_unknown",
   "diegetic_change",
+  "pack_not_found",
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 

@@ -10,8 +10,8 @@ const DEV_GRANT_CREDITS = 100;
 
 /**
  * Dev only, and mounted only when `ENABLE_DEV_CREDITS=true`: in production
- * this route does not exist. It stands in for Stripe checkout until that
- * lands, so the client can reach a paid render. The amount is fixed here,
+ * this route does not exist. It stands in for Stripe checkout, so dev can
+ * reach a paid render without Stripe keys. The amount is fixed here,
  * not read from the body: the server owns credit amounts. The balance
  * comes back through `GET /api/auth/me`.
  */
